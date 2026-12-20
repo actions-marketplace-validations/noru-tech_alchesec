@@ -28,6 +28,7 @@ if (!buildResult.success) {
 
 copyFileSync(resolve(playgroundDir, "index.html"), resolve(outDir, "index.html"));
 copyFileSync(resolve(playgroundDir, "src/styles.css"), resolve(outDir, "styles.css"));
+copyFileSync(resolve(root, "docs/assets/social-card.png"), resolve(outDir, "social-card.png"));
 
 const bundleSizeKb = (statSync(resolve(outDir, "app.js")).size / 1024).toFixed(1);
 console.log(`Built alchesec browser playground -> ${outDir} (app.js: ${bundleSizeKb} kB)`);

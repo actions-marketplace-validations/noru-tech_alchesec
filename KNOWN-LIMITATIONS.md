@@ -1,0 +1,22 @@
+# Known Limitations
+
+What `alchesec` does not do, what static analysis cannot prove, and where its evidence stops.
+
+## What `alchesec` Deliberately Does Not Do
+
+- **It makes no cloud API calls and requires no cloud credentials.** Findings reflect your TypeScript code, `.alchemy/state/*.json` snapshots, and optional piped `alchemy plan` output—not live drift in AWS, Cloudflare, or GCP consoles.
+- **It calls no LLM and sends zero telemetry.** Every rule is deterministic and reproducible offline.
+- **It does not certify SOC 2 or ISO 27001 compliance.** Compliance control mappings (`CC6.1`, `A.8.24`, etc.) provide structured technical evidence for a scanned Alchemy stack, not a substitute for an auditor's assessment or organizational controls.
+- **It does not replace SAST/DAST for application business logic** (SQL injection inside arbitrary user functions, SSRF, XSS). It focuses on infrastructure hardening, Effect resource bindings, secrets/state hygiene, and cloud exposure.
+
+## Static Analysis Boundaries
+
+- **Dynamic runtime configuration:** Properties computed dynamically at runtime (from remote APIs, complex conditionals, or external JSON files) cannot always be evaluated statically in Tier 1/Tier 2. Use `alchesec/policy` (`Alchesec.guard(...)`) for deploy-time evaluation of resolved runtime properties.
+- **Inter-procedural handler analysis:** Tier 1 (`oxc-parser`) inspects single-file handlers and constant bindings. Pass `--deep` to enable Tier 2 TypeScript Compiler API resolution for external handler files referenced via `main` / `entrypoint`. Deep cross-package dataflow through custom wrapper libraries is not yet modeled.
+- **Auth guard detection (`ALC-PATH-001`):** Detects common Cloudflare Access, JWT, session, and auth middleware identifiers. Custom internal auth helpers with non-standard names can be documented with `// alchesec-ignore ALC-PATH-001: <reason>`.
+- **Provider coverage:** v0.1.x ships 46 rules across Alchemy Core, Cloudflare, AWS, and GCP. Azure, Neon, Fly.io, and Hetzner packs are tracked in open `good first issue` tickets.
+
+## State & Secrets Scanning
+
+- **Encrypted envelopes:** Values wrapped in Alchemy's encrypted ciphertext envelope (`{"@secret": "..."}` or `ciphertext`+`iv`) are treated as encrypted and not decrypted or inspected.
+- **Zero-leak output guarantee:** Plaintext credentials detected in `.alchemy/state/*.json` are always masked before rendering in terminal output, SARIF, PR comments, JSON, or Noru evidence bundles.

@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0a0d14"/>
+      <stop offset="55%" stop-color="#111526"/>
+      <stop offset="100%" stop-color="#18122b"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#c084fc"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="640" fill="url(#bgGrad)"/>
+  <circle cx="1090" cy="110" r="240" fill="#7c3aed" opacity="0.14"/>
+  <circle cx="190" cy="560" r="210" fill="#10b981" opacity="0.10"/>
+
+  <!-- Left Column: Brand & Pitch -->
+  <rect x="64" y="58" width="150" height="32" rx="16" fill="#231935" stroke="#6d28d9" stroke-width="1"/>
+  <text x="139" y="79" text-anchor="middle" class="mono" font-size="14" font-weight="700" fill="#d8b4fe">MIT · OPEN SOURCE</text>
+
+  <rect x="228" y="58" width="166" height="32" rx="16" fill="#0d2b22" stroke="#059669" stroke-width="1"/>
+  <text x="311" y="79" text-anchor="middle" class="mono" font-size="14" font-weight="700" fill="#6ee7b7">BUN + NODE + MCP</text>
+
+  <text x="64" y="168" class="mono" font-size="78" font-weight="800" fill="url(#accentGrad)" letter-spacing="-2">alchesec</text>
+
+  <text x="64" y="222" class="sans" font-size="28" font-weight="700" fill="#f0f6fc">Security Scanner &amp; Hardener for</text>
+  <text x="64" y="258" class="sans" font-size="28" font-weight="700" fill="#c084fc">Alchemy TypeScript IaC Stacks</text>
+
+  <text x="64" y="314" class="sans" font-size="20" fill="#9ca3af">Static TS + Effect-TS AST, .alchemy/state hygiene,</text>
+  <text x="64" y="344" class="sans" font-size="20" fill="#9ca3af">code-to-infra privilege audits, --fix &amp; MCP server.</text>
+
+  <!-- Stat Pills -->
+  <rect x="64" y="388" width="150" height="72" rx="12" fill="#141a26" stroke="#263042" stroke-width="1"/>
+  <text x="80" y="420" class="mono" font-size="21" font-weight="800" fill="#f0f6fc">46 Rules</text>
+  <text x="80" y="444" class="sans" font-size="13" fill="#8b949e">CF · AWS · GCP</text>
+
+  <rect x="226" y="388" width="142" height="72" rx="12" fill="#141a26" stroke="#263042" stroke-width="1"/>
+  <text x="242" y="420" class="mono" font-size="21" font-weight="800" fill="#34d399">~42 ms</text>
+  <text x="242" y="444" class="sans" font-size="13" fill="#8b949e">200+ resources</text>
+
+  <rect x="380" y="388" width="170" height="72" rx="12" fill="#141a26" stroke="#263042" stroke-width="1"/>
+  <text x="396" y="420" class="mono" font-size="20" font-weight="800" fill="#60a5fa">SOC 2 / ISO</text>
+  <text x="396" y="444" class="sans" font-size="13" fill="#8b949e">SARIF 2.1 + Noru</text>
+
+  <!-- Quickstart Command Pill -->
+  <rect x="64" y="492" width="486" height="48" rx="10" fill="#0c1018" stroke="#30363d" stroke-width="1"/>
+  <text x="84" y="522" class="mono" font-size="19" fill="#34d399">$</text>
+  <text x="106" y="522" class="mono" font-size="19" font-weight="700" fill="#f0f6fc">bunx alchesec scan . --deep --fix</text>
+
+  <text x="64" y="586" class="mono" font-size="16" fill="#8b949e">github.com/noru-tech/alchesec  ·  Built by Noru</text>
+
+  <!-- Right Column: Terminal Preview Card -->
+  <rect x="602" y="64" width="614" height="512" rx="14" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  <path d="M 602 78 Q 602 64 616 64 L 1202 64 Q 1216 64 1216 78 L 1216 106 L 602 106 Z" fill="#161b22"/>
+  <line x1="602" y1="106" x2="1216" y2="106" stroke="#30363d" stroke-width="1"/>
+  <circle cx="626" cy="85" r="6" fill="#ff5f56"/>
+  <circle cx="646" cy="85" r="6" fill="#ffbd2e"/>
+  <circle cx="666" cy="85" r="6" fill="#27c93f"/>
+  <text x="910" y="90" text-anchor="middle" class="mono" font-size="13" fill="#8b949e">alchemy.run.ts · Alchemy v2</text>
+
+  <!-- Finding 1 -->
+  <rect x="626" y="130" width="84" height="24" rx="5" fill="#da3633"/>
+  <text x="668" y="146" text-anchor="middle" class="mono" font-size="12" font-weight="800" fill="#ffffff">CRITICAL</text>
+  <text x="722" y="146" class="mono" font-size="14" font-weight="700" fill="#f0f6fc">ALC-SEC-001</text>
+  <text x="838" y="146" class="mono" font-size="13" fill="#8b949e">SOC2:CC6.1 · ISO:A.8.24</text>
+  <text x="626" y="176" class="sans" font-size="15" fill="#d1d5db">Hardcoded secret literal passed to Worker env</text>
+  <text x="626" y="202" class="mono" font-size="13" fill="#79c0ff">35 | STRIPE_SECRET_KEY: "hardcoded_prod_..."</text>
+  <text x="626" y="224" class="mono" font-size="13" fill="#34d399">fix: Use Config.redacted("STRIPE_SECRET_KEY")</text>
+
+  <!-- Finding 2 -->
+  <line x1="626" y1="248" x2="1190" y2="248" stroke="#21262d" stroke-width="1"/>
+  <rect x="626" y="268" width="84" height="24" rx="5" fill="#431407"/>
+  <text x="668" y="284" text-anchor="middle" class="mono" font-size="12" font-weight="800" fill="#fb923c">HIGH</text>
+  <text x="722" y="284" class="mono" font-size="14" font-weight="700" fill="#f0f6fc">ALC-IAM-001</text>
+  <rect x="838" y="268" width="76" height="24" rx="5" fill="#064e3b"/>
+  <text x="876" y="284" text-anchor="middle" class="mono" font-size="12" font-weight="700" fill="#6ee7b7">autofix</text>
+  <text x="626" y="314" class="sans" font-size="15" fill="#d1d5db">ReadWriteBucketBinding granted, only .get() used</text>
+  <text x="626" y="340" class="mono" font-size="13" fill="#ff7b72">- Effect.provide(R2.ReadWriteBucketBinding)</text>
+  <text x="626" y="362" class="mono" font-size="13" fill="#34d399">+ Effect.provide(R2.ReadOnlyBucketBinding)</text>
+
+  <!-- Finding 3 -->
+  <line x1="626" y1="386" x2="1190" y2="386" stroke="#21262d" stroke-width="1"/>
+  <rect x="626" y="406" width="84" height="24" rx="5" fill="#431407"/>
+  <text x="668" y="422" text-anchor="middle" class="mono" font-size="12" font-weight="800" fill="#fb923c">HIGH</text>
+  <text x="722" y="422" class="mono" font-size="14" font-weight="700" fill="#f0f6fc">ALC-PATH-001</text>
+  <text x="626" y="452" class="sans" font-size="15" fill="#d1d5db">Public Worker → R2 Bucket with no auth guard</text>
+
+  <!-- Bottom Posture Bar -->
+  <rect x="626" y="486" width="564" height="66" rx="10" fill="#131924" stroke="#263042" stroke-width="1"/>
+  <text x="646" y="514" class="mono" font-size="14" font-weight="700" fill="#f0f6fc">After --fix:</text>
+  <text x="760" y="514" class="mono" font-size="14" font-weight="800" fill="#34d399">9 findings auto-hardened in 4ms</text>
+  <text x="646" y="538" class="mono" font-size="13" fill="#9ca3af">Try live: noru-tech.github.io/alchesec/</text>
+</svg>

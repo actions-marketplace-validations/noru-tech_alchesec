@@ -1,0 +1,41 @@
+name: Bug report / False positive
+description: Report a crash, false positive, missed Alchemy pattern, or broken autofix
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Please share a minimal synthetic snippet (never paste real credentials or private production code).
+        You can also reproduce it in the [browser playground](https://noru-tech.github.io/alchesec/) and paste the share link.
+  - type: input
+    id: version
+    attributes:
+      label: alchesec version & runtime
+      placeholder: "e.g. alchesec 0.1.4 on Bun 1.4 / Node 22"
+    validations:
+      required: true
+  - type: dropdown
+    id: alchemy_version
+    attributes:
+      label: Alchemy version
+      options:
+        - Alchemy v2 (Effect-TS)
+        - Alchemy v1 (imperative)
+        - Both / State file (.alchemy/state)
+    validations:
+      required: true
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Minimal Alchemy snippet
+      description: Paste a minimal `alchemy.run.ts` or handler snippet that reproduces the issue.
+      render: typescript
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+      description: Which rule fired (or failed to fire), and what should happen instead?
+    validations:
+      required: true

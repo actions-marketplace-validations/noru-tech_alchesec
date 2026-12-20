@@ -8,20 +8,22 @@ on:
 permissions:
   contents: write
   id-token: write
+  attestations: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: latest
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
 
@@ -32,11 +34,26 @@ jobs:
       - run: bun run bench
       - run: bun run build
 
-      - name: Smoke test bundled CLI on Node.js & Bun
+      - name: Smoke test bundled CLI & policy export on Node.js and Bun
         run: |
           node packages/cli/dist/bin.js --version
           bun packages/cli/dist/bin.js --version
           node packages/cli/dist/bin.js rules ALC-SEC-001
+          node -e 'import("./packages/cli/dist/policy.js").then((m) => { if (!m.Alchesec || !m.presets) process.exit(1); })'
+
+      - name: Pack release tarball, CycloneDX SBOM, and SHA-256 checksums
+        id: pack
+        run: |
+          mkdir -p release-artifacts
+          TARBALL=$(cd packages/cli && npm pack --pack-destination ../../release-artifacts | tail -n 1)
+          bun scripts/generate-sbom.ts "release-artifacts/${TARBALL%.tgz}.cdx.json"
+          (cd release-artifacts && sha256sum "$TARBALL" > "${TARBALL}.sha256" && sha256sum "$TARBALL" "${TARBALL%.tgz}.cdx.json" > sha256.sum)
+          echo "tarball=release-artifacts/${TARBALL}" >> "$GITHUB_OUTPUT"
+
+      - name: Attest release archive build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: ${{ steps.pack.outputs.tarball }}
 
       - name: Publish to npm via OIDC Trusted Publishing
         working-directory: packages/cli
@@ -51,4 +68,4 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             --generate-notes \
             --title "alchesec ${GITHUB_REF_NAME}" \
-            packages/cli/dist/bin.js
+            release-artifacts/*

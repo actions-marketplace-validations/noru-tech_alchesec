@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Try the live Browser Playground
+    url: https://noru-tech.github.io/alchesec/
+    about: Reproduce a snippet or test auto-hardening directly in your browser.
+  - name: Security Vulnerability Disclosure
+    url: https://github.com/noru-tech/alchesec/security/advisories/new
+    about: Report a security vulnerability in alchesec privately.

@@ -1,0 +1,9 @@
+# Review ownership. Changes to rules, AST extraction, action, and workflows run with
+# security or release commitments.
+*                       @bipthelin
+/action.yml             @bipthelin
+/action/                @bipthelin
+/.github/               @bipthelin
+/packages/rules/        @bipthelin
+/packages/analyzer-ast/ @bipthelin
+/packages/analyzer-state/ @bipthelin

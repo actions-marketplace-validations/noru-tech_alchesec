@@ -41,7 +41,7 @@
     },
     "packages/cli": {
       "name": "alchesec",
-      "version": "0.1.0",
+      "version": "0.1.4",
       "bin": {
         "alchesec": "./dist/bin.js",
       },
@@ -54,6 +54,7 @@
         "@alchesec/analyzer-state": "workspace:*",
         "@alchesec/core": "workspace:*",
         "@alchesec/mcp": "workspace:*",
+        "@alchesec/policy": "workspace:*",
         "@alchesec/reporters": "workspace:*",
         "@alchesec/rules": "workspace:*",
       },

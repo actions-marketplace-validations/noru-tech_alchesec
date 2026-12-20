@@ -13,6 +13,7 @@ const buildResult = await Bun.build({
   entrypoints: [
     resolve(cliDir, "src/bin.ts"),
     resolve(cliDir, "src/index.ts"),
+    resolve(cliDir, "src/policy.ts"),
   ],
   outdir: outDir,
   target: "node",

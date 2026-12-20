@@ -1,0 +1,35 @@
+# alchesec
+
+> Deterministic, offline security scanner, blast-radius analyzer, Effect policy guardrail, and MCP server for Alchemy TypeScript IaC stacks (v2 Effect-TS and v1). MIT licensed.
+
+## Quick Facts
+
+- Package (npm): `alchesec` (works on Bun and Node.js 20+)
+- Repository: https://github.com/noru-tech/alchesec
+- Live Browser Playground (100% client-side): https://noru-tech.github.io/alchesec/
+- Built by: Noru (https://noru.tech)
+
+## CLI Commands
+
+- `alchesec [path]` / `alchesec scan [path]` — Static TS AST + `.alchemy/state/` scan (`--deep`, `--compliance`, `--fix`, `--fix-dry-run`, `--preset default|strict|soc2|iso27001`, `--format pretty|sarif|json|markdown|noru`, `--fail-on critical|high|medium|low`, `--stage prod|staging|dev`)
+- `alchesec diff [--base origin/main]` — Blast-radius, destructive stateful changes, and binding privilege escalation diff
+- `alchemy plan | alchesec analyze-plan` — Parse `alchemy plan` stdout for destructive stateful changes
+- `alchesec rules [rule-id]` — List all 46 rules or inspect one rule with SOC 2 / ISO 27001 / CWE metadata
+- `alchesec init` — Generate `alchesec.config.ts`
+- `alchesec mcp` — Start stdio JSON-RPC 2.0 MCP server exposing `scan_alchemy_project`, `analyze_alchemy_snippet`, `explain_rule`, `suggest_hardening_fix`, `check_compliance_posture`
+
+## Policy SDK (`alchesec/policy`)
+
+- Import: `import { Alchesec, definePolicy, PolicyViolationError, presets } from "alchesec/policy";`
+- Evaluates resolved resource properties before deployment and throws a tagged `PolicyViolationError` (`_tag: "PolicyViolationError"`).
+
+## GitHub Action
+
+- Action: `uses: noru-tech/alchesec@v1` (posts sticky PR comment, uploads SARIF 2.1.0 to GitHub Code Scanning, optional Noru evidence JSON).
+
+## Documentation
+
+- Rule Catalog & Compliance Matrices: https://github.com/noru-tech/alchesec/blob/main/docs/rules/README.md
+- Known Limitations: https://github.com/noru-tech/alchesec/blob/main/KNOWN-LIMITATIONS.md
+- Contributing: https://github.com/noru-tech/alchesec/blob/main/CONTRIBUTING.md
+- Security Policy: https://github.com/noru-tech/alchesec/blob/main/SECURITY.md

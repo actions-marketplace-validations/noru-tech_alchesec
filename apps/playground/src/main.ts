@@ -359,7 +359,7 @@ bunx alchesec scan . --fix</code></pre>
       </section>
       <section class="setup-card">
         <h3>2. GitHub Action (PR Comments + Code Scanning SARIF)</h3>
-        <pre class="code-output"><code>- uses: noru-tech/alchesec/action@v1
+        <pre class="code-output"><code>- uses: noru-tech/alchesec@v1
   with:
     deep: true
     preset: soc2

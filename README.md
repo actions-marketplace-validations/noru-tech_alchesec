@@ -30,7 +30,7 @@
   - **Alchemy Core (12)** · **Cloudflare (12)** · **AWS (12)** · **GCP (10)**
   - Every rule maps to **SOC 2 (TSC)**, **ISO/IEC 27001:2022 (Annex A)**, and **CWE**.
 - **Safe AST Autofixing (`--fix`):** Byte-span edits via `oxc-parser`, syntax-verified before writing.
-- **Effect Deploy-Time Guardrails (`@alchesec/policy`):** Block insecure stacks in TypeScript before `alchemy deploy` touches any cloud API.
+- **Effect Deploy-Time Guardrails (`alchesec/policy`):** Block insecure stacks in TypeScript before `alchemy deploy` touches any cloud API.
 - **Built-in MCP Server (`alchesec mcp`):** Let Claude Code, Cursor, Codex, and Antigravity harden `alchemy.run.ts` while writing code.
 - **Zero Lock-In, 100% MIT:** Runs on **Bun and Node.js 20+**, zero telemetry, zero cloud credentials required for static/state scans, native **SARIF 2.1.0** for GitHub Code Scanning, and optional `--format noru` compliance evidence export.
 
@@ -70,7 +70,7 @@ alchemy plan | bunx alchesec analyze-plan
 | Code-to-Infra Binding Privilege Audit (`ReadWrite` -> `ReadOnly`) | **Yes** | No | No |
 | `.alchemy/state/*.json` Secret & Encryption Hygiene | **Yes** | No | No |
 | Cloudflare + AWS + GCP + Alchemy Core Rules | **Yes ([46 rules](./docs/rules/README.md))** | HCL/TF only | HCL/CFN/K8s |
-| Deploy-Time TypeScript / Effect Policy Guardrails | **Yes (`@alchesec/policy`)** | No | No |
+| Deploy-Time TypeScript / Effect Policy Guardrails | **Yes (`alchesec/policy`)** | No | No |
 | Built-in MCP Server for AI Coding Agents | **Yes (`alchesec mcp`)** | No | No |
 | SARIF 2.1.0 + SOC 2 / ISO 27001 Control Mapping | **Yes** | Partial | Yes |
 
@@ -92,7 +92,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: noru-tech/alchesec/action@v1
+      - uses: noru-tech/alchesec@v1
         with:
           deep: true
           preset: soc2
@@ -122,10 +122,15 @@ Tools exposed: `scan_alchemy_project`, `analyze_alchemy_snippet`, `explain_rule`
 
 ---
 
-## Deploy-Time Effect Policy Guardrails (`@alchesec/policy`)
+## Deploy-Time Effect Policy Guardrails (`alchesec/policy`)
+
+```bash
+bun add -d alchesec
+# or: npm install -D alchesec
+```
 
 ```ts
-import { Alchesec, definePolicy, presets } from "@alchesec/policy";
+import { Alchesec, definePolicy, presets } from "alchesec/policy";
 
 const requireOwnerTag = definePolicy({
   id: "ORG-TAG-001",
@@ -179,7 +184,7 @@ bun run docs:generate
 bun test
 ```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full rule authoring guide.
+See [CONTRIBUTING.md](./CONTRIBUTING.md), [KNOWN-LIMITATIONS.md](./KNOWN-LIMITATIONS.md), [CHANGELOG.md](./CHANGELOG.md), and [llms.txt](./llms.txt).
 
 ---
 

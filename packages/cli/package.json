@@ -1,6 +1,6 @@
 {
   "name": "alchesec",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Security scanner, blast-radius analyzer, Effect policy guardrail, and MCP server for Alchemy TypeScript IaC stacks.",
   "license": "MIT",
   "homepage": "https://github.com/noru-tech/alchesec",
@@ -35,7 +35,8 @@
     "alchesec": "./dist/bin.js"
   },
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./policy": "./dist/policy.js"
   },
   "files": [
     "dist",
@@ -54,6 +55,7 @@
     "@alchesec/analyzer-ast": "workspace:*",
     "@alchesec/analyzer-state": "workspace:*",
     "@alchesec/rules": "workspace:*",
+    "@alchesec/policy": "workspace:*",
     "@alchesec/reporters": "workspace:*",
     "@alchesec/mcp": "workspace:*"
   }

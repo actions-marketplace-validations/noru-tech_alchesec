@@ -1,0 +1,14 @@
+version: 2
+updates:
+  # Keeps the SHA pins in .github/workflows and action.yml current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
