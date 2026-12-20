@@ -23,8 +23,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          registry-url: "https://registry.npmjs.org"
+          node-version: "24"
 
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
@@ -39,16 +38,11 @@ jobs:
           bun packages/cli/dist/bin.js --version
           node packages/cli/dist/bin.js rules ALC-SEC-001
 
-      - name: Publish to npm (when NPM_TOKEN secret is configured)
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish to npm via OIDC Trusted Publishing
         working-directory: packages/cli
         run: |
-          if [ -n "$NODE_AUTH_TOKEN" ]; then
-            npm publish --access public --provenance
-          else
-            echo "NPM_TOKEN secret is not configured; skipping npm publish."
-          fi
+          npm --version
+          npm publish --access public --provenance
 
       - name: Create GitHub Release
         env:
