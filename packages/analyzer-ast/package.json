@@ -1,0 +1,13 @@
+{
+  "name": "@alchesec/analyzer-ast",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alchesec/core": "workspace:*",
+    "oxc-parser": "^0.61.0",
+    "typescript": "^5.8.0"
+  }
+}

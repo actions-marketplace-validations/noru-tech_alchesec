@@ -1,0 +1,590 @@
+import {
+  defineRule,
+  ruleDocsUrl,
+  type Finding,
+  type SecurityRule,
+} from "@alchesec/core";
+import {
+  buildInsertPropertyFix,
+  getBoolProp,
+  getStringProp,
+  isProdContext,
+  walkProperties,
+} from "../helpers.ts";
+
+const SECRET_KEY_RE =
+  /(secret|password|passwd|api[_-]?key|token|private[_-]?key|access[_-]?key|auth[_-]?token|webhook[_-]?secret|jwt|signing[_-]?key|database[_-]?url|db[_-]?url)/i;
+
+const LITERAL_SECRET_VALUE_RE =
+  /^(?:AKIA[0-9A-Z]{16}|sk_(?:live|test)_[A-Za-z0-9]{16,}|gh[pous]_[A-Za-z0-9_]{20,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|-----BEGIN .*PRIVATE KEY-----|postgres(?:ql)?:\/\/[^:\s]+:[^@\s]+@)/;
+
+const READ_ONLY_OPS = new Set([
+  "get",
+  "head",
+  "list",
+  "select",
+  "query",
+  "read",
+  "fetch",
+  "exists",
+  "getObject",
+  "getItem",
+  "scan",
+]);
+
+const WRITE_OPS = new Set([
+  "put",
+  "set",
+  "delete",
+  "del",
+  "remove",
+  "update",
+  "insert",
+  "write",
+  "create",
+  "exec",
+  "run",
+  "putObject",
+  "deleteObject",
+  "putItem",
+  "deleteItem",
+  "updateItem",
+  "batchWrite",
+]);
+
+export const ALCHEMY_CORE_RULES: SecurityRule[] = [
+  defineRule({
+    id: "ALC-SEC-001",
+    title: "Hardcoded secret literal passed to Alchemy resource",
+    description:
+      "Detects plaintext credentials or secret literals passed directly to resource properties without Redacted / alchemy.secret().",
+    severity: "critical",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["CC6.1"],
+      iso27001: ["A.8.24"],
+      cwe: ["CWE-798"],
+    },
+    vulnerableExample: `Cloudflare.Worker("Api", { env: { STRIPE_SECRET: "sk_live_51Abc..." } })`,
+    hardenedExample: `Cloudflare.Worker("Api", { env: { STRIPE_SECRET: Config.redacted("STRIPE_SECRET") } })`,
+    evaluate(graph) {
+      const findings: Finding[] = [];
+      for (const res of graph.resources) {
+        walkProperties(res.properties, (key, val) => {
+          if (val.kind !== "literal" || typeof val.value !== "string") return;
+          const str = val.value.trim();
+          if (str.length < 8) return;
+          const matchesValue = LITERAL_SECRET_VALUE_RE.test(str);
+          const matchesKey =
+            SECRET_KEY_RE.test(key) &&
+            !/^(example|placeholder|changeme|test|dummy|none)$/i.test(str);
+          if (!matchesValue && !matchesKey) return;
+
+          findings.push({
+            ruleId: "ALC-SEC-001",
+            title: "Hardcoded secret literal passed to Alchemy resource",
+            severity: "critical",
+            provider: "alchemy",
+            resourceId: res.id,
+            message: `Resource "${res.id}" passes a hardcoded secret literal for "${key}". Plaintext secrets leak into git history and unencrypted Alchemy state.`,
+            remediation:
+              'Wrap secrets with `Config.redacted("VAR_NAME")` (Alchemy v2) or `alchemy.secret(process.env.VAR_NAME)` (Alchemy v1).',
+            docsUrl: ruleDocsUrl("ALC-SEC-001"),
+            compliance: { soc2: ["CC6.1"], iso27001: ["A.8.24"], cwe: ["CWE-798"] },
+            span: val.span ?? res.source,
+          });
+        });
+      }
+      return findings;
+    },
+  }),
+
+  defineRule({
+    id: "ALC-SEC-002",
+    title: "Sensitive process.env secret passed unredacted",
+    description:
+      "Passing process.env.* secrets directly into Alchemy resource config writes the resolved value in plaintext to .alchemy/state.",
+    severity: "high",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["CC6.1"],
+      iso27001: ["A.8.24"],
+      cwe: ["CWE-312"],
+    },
+    vulnerableExample: `Worker("api", { bindings: { API_SECRET: process.env.API_SECRET } })`,
+    hardenedExample: `Worker("api", { bindings: { API_SECRET: alchemy.secret(process.env.API_SECRET) } })`,
+    evaluate(graph) {
+      const findings: Finding[] = [];
+      for (const res of graph.resources) {
+        walkProperties(res.properties, (key, val) => {
+          if (val.kind !== "env" || val.isRedacted) return;
+          const envName = val.envVarName ?? key;
+          if (!SECRET_KEY_RE.test(key) && !SECRET_KEY_RE.test(envName)) return;
+
+          const fix =
+            val.span && val.raw
+              ? {
+                  description:
+                    res.alchemyVersion === "v2"
+                      ? `Wrap ${val.raw} with Redacted.make(...)`
+                      : `Wrap ${val.raw} with alchemy.secret(...)`,
+                  safe: false,
+                  edits: [
+                    {
+                      filePath: val.span.filePath,
+                      startOffset: val.span.startOffset,
+                      endOffset: val.span.endOffset,
+                      replacement:
+                        res.alchemyVersion === "v2"
+                          ? `Config.redacted("${envName}")`
+                          : `alchemy.secret(${val.raw})`,
+                    },
+                  ],
+                }
+              : undefined;
+
+          findings.push({
+            ruleId: "ALC-SEC-002",
+            title: "Sensitive process.env secret passed unredacted",
+            severity: "high",
+            provider: "alchemy",
+            resourceId: res.id,
+            message: `Resource "${res.id}" passes "${val.raw ?? envName}" unredacted into "${key}", which can persist raw credentials into state files.`,
+            remediation:
+              res.alchemyVersion === "v2"
+                ? `Use \`Config.redacted("${envName}")\` or \`Redacted.make(...)\` so Alchemy encrypts the value in state.`
+                : `Wrap with \`alchemy.secret(${val.raw ?? `process.env.${envName}`})\` so Alchemy encrypts the value in state.`,
+            docsUrl: ruleDocsUrl("ALC-SEC-002"),
+            compliance: { soc2: ["CC6.1"], iso27001: ["A.8.24"], cwe: ["CWE-312"] },
+            span: val.span ?? res.source,
+            fix,
+          });
+        });
+      }
+      return findings;
+    },
+  }),
+
+  defineRule({
+    id: "ALC-STATE-001",
+    title: ".alchemy state directory is not gitignored or is tracked in git",
+    description:
+      "Alchemy local state files under .alchemy/ contain infrastructure metadata and potentially secrets; committing them to git exposes your cloud posture.",
+    severity: "critical",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["CC6.1", "CC6.7"],
+      iso27001: ["A.8.11"],
+      cwe: ["CWE-538"],
+    },
+    evaluate(graph) {
+      const ctx = graph.stateContext;
+      if (!ctx.alchemyDirExists && ctx.trackedStateFiles.length === 0) return [];
+      if (ctx.alchemyDirGitIgnored && ctx.trackedStateFiles.length === 0) return [];
+
+      const gitignorePath = ctx.gitignorePath;
+      const gitignoreContent = gitignorePath ? graph.fileContents[gitignorePath] : undefined;
+      const fix =
+        gitignorePath && gitignoreContent !== undefined && !ctx.alchemyDirGitIgnored
+          ? {
+              description: "Add .alchemy/ to .gitignore",
+              safe: true,
+              edits: [
+                {
+                  filePath: gitignorePath,
+                  startOffset: gitignoreContent.length,
+                  endOffset: gitignoreContent.length,
+                  replacement: `${gitignoreContent.endsWith("\n") || gitignoreContent.length === 0 ? "" : "\n"}.alchemy/\n`,
+                },
+              ],
+            }
+          : undefined;
+
+      const reason =
+        ctx.trackedStateFiles.length > 0
+          ? `${ctx.trackedStateFiles.length} state file(s) under .alchemy/ are tracked in git (${ctx.trackedStateFiles.slice(0, 3).join(", ")}).`
+          : `.alchemy/ directory exists but is not listed in .gitignore.`;
+
+      return [
+        {
+          ruleId: "ALC-STATE-001",
+          title: ".alchemy state directory is not gitignored or is tracked in git",
+          severity: "critical",
+          provider: "alchemy",
+          message: reason,
+          remediation:
+            "Add `.alchemy/` to `.gitignore`, untrack existing files with `git rm -r --cached .alchemy`, and rotate any exposed credentials.",
+          docsUrl: ruleDocsUrl("ALC-STATE-001"),
+          compliance: { soc2: ["CC6.1", "CC6.7"], iso27001: ["A.8.11"], cwe: ["CWE-538"] },
+          fix,
+        },
+      ];
+    },
+  }),
+
+  defineRule({
+    id: "ALC-STATE-002",
+    title: "Unencrypted secret detected in .alchemy state file",
+    description:
+      "Scans .alchemy/state/*.json for sensitive values stored outside Alchemy's encrypted secret envelope.",
+    severity: "critical",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["CC6.1"],
+      iso27001: ["A.8.24"],
+      cwe: ["CWE-312"],
+    },
+    evaluate(graph) {
+      return graph.stateContext.unencryptedSecrets.map((sec) => ({
+        ruleId: "ALC-STATE-002",
+        title: "Unencrypted secret detected in .alchemy state file",
+        severity: "critical",
+        provider: "alchemy",
+        resourceId: sec.resourceId,
+        message: `${sec.reason} at "${sec.keyPath}" in ${sec.stateFile} (preview: ${sec.maskedPreview}).`,
+        remediation:
+          "Wrap the secret using `Redacted` / `alchemy.secret()`, enable `StateEncryption`, re-deploy to re-encrypt state, and rotate the exposed credential.",
+        docsUrl: ruleDocsUrl("ALC-STATE-002"),
+        compliance: { soc2: ["CC6.1"], iso27001: ["A.8.24"], cwe: ["CWE-312"] },
+      }));
+    },
+  }),
+
+  defineRule({
+    id: "ALC-STATE-003",
+    title: "Local state store configured for production stage",
+    description:
+      "Using Alchemy.localState() or FileSystemStateStore in production prevents safe team locking, backup, and auditability.",
+    severity: "high",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["CC6.1", "A1.2"],
+      iso27001: ["A.8.13"],
+      cwe: ["CWE-668"],
+    },
+    evaluate(graph, config) {
+      const findings: Finding[] = [];
+      for (const stack of graph.stacks) {
+        const stage = (config.stage ?? stack.stage ?? "").toLowerCase();
+        const isProd = stage === "prod" || stage === "production" || stage === "live";
+        if (stack.stateBackend === "local" && isProd) {
+          findings.push({
+            ruleId: "ALC-STATE-003",
+            title: "Local state store configured for production stage",
+            severity: "high",
+            provider: "alchemy",
+            resourceId: stack.name,
+            message: `Stack "${stack.name}" uses local state in production stage ("${stage}").`,
+            remediation:
+              "Use an encrypted remote state store (e.g., `Cloudflare.state()` or `AWS.state()` backed by S3/R2) for production stages.",
+            docsUrl: ruleDocsUrl("ALC-STATE-003"),
+            compliance: { soc2: ["CC6.1", "A1.2"], iso27001: ["A.8.13"], cwe: ["CWE-668"] },
+            span: stack.source,
+          });
+        }
+      }
+      return findings;
+    },
+  }),
+
+  defineRule({
+    id: "ALC-STATE-004",
+    title: "Stack handles secrets without StateEncryption configured",
+    description:
+      "Stacks declaring secrets should configure Alchemy StateEncryption or a state password so state snapshots remain encrypted at rest.",
+    severity: "high",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["CC6.1"],
+      iso27001: ["A.8.24"],
+      cwe: ["CWE-311"],
+    },
+    evaluate(graph) {
+      const findings: Finding[] = [];
+      for (const stack of graph.stacks) {
+        if (stack.usesSecrets && !stack.hasStateEncryption) {
+          findings.push({
+            ruleId: "ALC-STATE-004",
+            title: "Stack handles secrets without StateEncryption configured",
+            severity: "high",
+            provider: "alchemy",
+            resourceId: stack.name,
+            message: `Stack "${stack.name}" references secrets but does not configure a StateEncryption layer or password.`,
+            remediation:
+              "Provide Alchemy's `StateEncryption` layer (v2) or set `password` from a KMS/CI secret (v1) so state secrets are encrypted at rest.",
+            docsUrl: ruleDocsUrl("ALC-STATE-004"),
+            compliance: { soc2: ["CC6.1"], iso27001: ["A.8.24"], cwe: ["CWE-311"] },
+            span: stack.source,
+          });
+        }
+      }
+      return findings;
+    },
+  }),
+
+  defineRule({
+    id: "ALC-RES-001",
+    title: "Stateful resource missing deletion protection (RemovalPolicy.Retain)",
+    description:
+      "Databases and object storage buckets in production should explicitly retain data on stack teardown to prevent accidental data loss.",
+    severity: "high",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["A1.2"],
+      iso27001: ["A.8.13"],
+      cwe: ["CWE-404"],
+    },
+    evaluate(graph, config) {
+      const findings: Finding[] = [];
+      for (const res of graph.resources) {
+        if (!res.isStateful) continue;
+        if (!isProdContext(res, graph, config)) continue;
+
+        const removalPolicy = getStringProp(res.properties, "removalPolicy")?.toLowerCase();
+        const deletionProtection = getBoolProp(
+          res.properties,
+          "deletionProtection",
+          "deleteProtection",
+          "protect",
+        );
+        const retain = removalPolicy === "retain" || deletionProtection === true;
+        if (retain) continue;
+
+        findings.push({
+          ruleId: "ALC-RES-001",
+          title: "Stateful resource missing deletion protection (RemovalPolicy.Retain)",
+          severity: "high",
+          provider: "alchemy",
+          resourceId: res.id,
+          message: `Stateful resource "${res.id}" (${res.resourceType}) has no deletion protection or RemovalPolicy.Retain configured.`,
+          remediation:
+            'Add `removalPolicy: "retain"` (or `deletionProtection: true`) so refactors or teardown runs cannot silently destroy production data.',
+          docsUrl: ruleDocsUrl("ALC-RES-001"),
+          compliance: { soc2: ["A1.2"], iso27001: ["A.8.13"], cwe: ["CWE-404"] },
+          span: res.source,
+          fix: buildInsertPropertyFix(
+            res,
+            graph,
+            'Add removalPolicy: "retain"',
+            'removalPolicy: "retain"',
+            true,
+          ),
+        });
+      }
+      return findings;
+    },
+  }),
+
+  defineRule({
+    id: "ALC-IAM-001",
+    title: "Over-privileged Alchemy Effect binding (write granted, read-only used)",
+    description:
+      "Detects when a Worker or Function binds a datastore with ReadWrite/Admin privileges while handler code only executes read operations.",
+    severity: "high",
+    provider: "alchemy",
+    requiresDeep: true,
+    compliance: {
+      soc2: ["CC6.3"],
+      iso27001: ["A.8.2"],
+      cwe: ["CWE-250"],
+    },
+    evaluate(graph) {
+      const findings: Finding[] = [];
+      for (const edge of graph.bindings) {
+        if (edge.grantedPrivilege !== "read-write" && edge.grantedPrivilege !== "admin") {
+          continue;
+        }
+        const ops = edge.observedOperations ?? [];
+        if (ops.length === 0) continue;
+
+        const hasRead = ops.some((o) => READ_ONLY_OPS.has(o));
+        const hasWrite = ops.some((o) => WRITE_OPS.has(o));
+        if (!hasRead || hasWrite) continue;
+
+        let fix;
+        if (edge.source && edge.bindingSymbol && /ReadWrite/i.test(edge.bindingSymbol)) {
+          const src = graph.fileContents[edge.source.filePath];
+          const snippet = src?.slice(edge.source.startOffset, edge.source.endOffset);
+          if (snippet && /ReadWrite/.test(snippet)) {
+            fix = {
+              description: "Narrow ReadWrite binding to ReadOnly",
+              safe: true,
+              edits: [
+                {
+                  filePath: edge.source.filePath,
+                  startOffset: edge.source.startOffset,
+                  endOffset: edge.source.endOffset,
+                  replacement: snippet.replace(/ReadWrite/g, "ReadOnly"),
+                },
+              ],
+            };
+          }
+        }
+
+        findings.push({
+          ruleId: "ALC-IAM-001",
+          title: "Over-privileged Alchemy Effect binding (write granted, read-only used)",
+          severity: "high",
+          provider: "alchemy",
+          resourceId: edge.fromResourceId,
+          message: `"${edge.fromResourceId}" grants "${edge.grantedPrivilege}" access to "${edge.toResourceId}" (${edge.bindingSymbol ?? "binding"}), but only invokes read operations (${ops.join(", ")}).`,
+          remediation:
+            "Replace the ReadWrite/Admin binding with its ReadOnly equivalent to enforce compile-time least privilege.",
+          docsUrl: ruleDocsUrl("ALC-IAM-001"),
+          compliance: { soc2: ["CC6.3"], iso27001: ["A.8.2"], cwe: ["CWE-250"] },
+          span: edge.source,
+          fix,
+        });
+      }
+      return findings;
+    },
+  }),
+
+  defineRule({
+    id: "ALC-PATH-001",
+    title: "Unauthenticated public entrypoint bound directly to stateful datastore",
+    description:
+      "Flags public HTTP Workers, Lambda Function URLs, or Cloud Functions wired directly to a database/bucket without a detected auth or Cloudflare Access guard.",
+    severity: "high",
+    provider: "alchemy",
+    requiresDeep: true,
+    compliance: {
+      soc2: ["CC6.1", "CC6.6"],
+      iso27001: ["A.8.20"],
+      cwe: ["CWE-306"],
+    },
+    evaluate(graph) {
+      const findings: Finding[] = [];
+      const resourceById = new Map(graph.resources.map((r) => [r.id, r]));
+
+      for (const edge of graph.bindings) {
+        const src = resourceById.get(edge.fromResourceId);
+        const target = resourceById.get(edge.toResourceId);
+        if (!src || !target) continue;
+        if (!src.isPublicEntrypoint || !target.isStateful) continue;
+
+        const explicitlyPrivate =
+          getStringProp(src.properties, "authType") === "AWS_IAM" ||
+          getBoolProp(src.properties, "allowUnauthenticated") === false;
+        if (explicitlyPrivate) continue;
+        if (edge.hasAuthGuard || src.handlerSignals?.hasAuthGuard) continue;
+
+        findings.push({
+          ruleId: "ALC-PATH-001",
+          title: "Unauthenticated public entrypoint bound directly to stateful datastore",
+          severity: "high",
+          provider: "alchemy",
+          resourceId: src.id,
+          message: `Public attack path detected: "${src.id}" (${src.resourceType}) -> "${target.id}" (${target.resourceType}) with ${edge.grantedPrivilege} access and no detected auth/Access guard.`,
+          remediation:
+            "Add authentication middleware (Cloudflare Access, JWT/session verification, or IAM authorizer) before accessing stateful storage, or document an intentional public endpoint with `// alchesec-ignore ALC-PATH-001: <reason>`.",
+          docsUrl: ruleDocsUrl("ALC-PATH-001"),
+          compliance: { soc2: ["CC6.1", "CC6.6"], iso27001: ["A.8.20"], cwe: ["CWE-306"] },
+          span: edge.source ?? src.source,
+        });
+      }
+      return findings;
+    },
+  }),
+
+  defineRule({
+    id: "ALC-PLAN-001",
+    title: "Destructive plan change on stateful resource",
+    description:
+      "Flags plan or state diffs that delete or replace a stateful database or storage bucket.",
+    severity: "critical",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["CC8.1", "A1.2"],
+      iso27001: ["A.8.32"],
+      cwe: ["CWE-404"],
+    },
+    evaluate(graph) {
+      const diff = graph.planDiff;
+      if (!diff) return [];
+      return diff.changes
+        .filter((c) => c.isStateful && (c.action === "delete" || c.action === "replace"))
+        .map((c) => ({
+          ruleId: "ALC-PLAN-001",
+          title: "Destructive plan change on stateful resource",
+          severity: "critical",
+          provider: "alchemy",
+          resourceId: c.resourceId,
+          message: `Plan (${diff.source}) schedules destructive "${c.action}" on stateful resource "${c.resourceId}" (${c.resourceType}).`,
+          remediation:
+            "Verify a backup snapshot exists, confirm `RemovalPolicy.Retain` is set if data must survive, and require senior review before deploying.",
+          docsUrl: ruleDocsUrl("ALC-PLAN-001"),
+          compliance: { soc2: ["CC8.1", "A1.2"], iso27001: ["A.8.32"], cwe: ["CWE-404"] },
+        }));
+    },
+  }),
+
+  defineRule({
+    id: "ALC-PLAN-002",
+    title: "PR diff introduces binding privilege escalation",
+    description:
+      "Flags diffs that add write/admin resource bindings or escalate existing binding permissions.",
+    severity: "high",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["CC6.3", "CC8.1"],
+      iso27001: ["A.8.32"],
+      cwe: ["CWE-269"],
+    },
+    evaluate(graph) {
+      const diff = graph.planDiff;
+      if (!diff) return [];
+      return diff.privilegeEscalations.map((esc) => ({
+        ruleId: "ALC-PLAN-002",
+        title: "PR diff introduces binding privilege escalation",
+        severity: "high",
+        provider: "alchemy",
+        resourceId: esc.fromResourceId,
+        message: `${esc.fromResourceId} -> ${esc.toResourceId}: ${esc.reason}.`,
+        remediation:
+          "Review whether elevated privileges are strictly required and ensure security approval is recorded on the PR.",
+        docsUrl: ruleDocsUrl("ALC-PLAN-002"),
+        compliance: { soc2: ["CC6.3", "CC8.1"], iso27001: ["A.8.32"], cwe: ["CWE-269"] },
+      }));
+    },
+  }),
+
+  defineRule({
+    id: "ALC-SUPPLY-001",
+    title: "Container resource uses unpinned or :latest image tag",
+    description:
+      "Mutable image tags (:latest or untagged) break reproducible deployments and allow unreviewed upstream image changes.",
+    severity: "medium",
+    provider: "alchemy",
+    compliance: {
+      soc2: ["CC7.1"],
+      iso27001: ["A.8.8"],
+      cwe: ["CWE-829"],
+    },
+    evaluate(graph) {
+      const findings: Finding[] = [];
+      for (const res of graph.resources) {
+        const image = getStringProp(res.properties, "image", "baseImage", "from");
+        if (!image) continue;
+        const isDigestPinned = /@sha256:[a-f0-9]{64}$/i.test(image);
+        const hasFloatingTag = image.endsWith(":latest") || !image.includes(":");
+        if (isDigestPinned || !hasFloatingTag) continue;
+
+        findings.push({
+          ruleId: "ALC-SUPPLY-001",
+          title: "Container resource uses unpinned or :latest image tag",
+          severity: "medium",
+          provider: "alchemy",
+          resourceId: res.id,
+          message: `Resource "${res.id}" references mutable container image "${image}".`,
+          remediation:
+            "Pin the image to an explicit version tag and immutable SHA-256 digest (e.g., `nginx:1.27@sha256:...`).",
+          docsUrl: ruleDocsUrl("ALC-SUPPLY-001"),
+          compliance: { soc2: ["CC7.1"], iso27001: ["A.8.8"], cwe: ["CWE-829"] },
+          span: res.properties.image?.span ?? res.source,
+        });
+      }
+      return findings;
+    },
+  }),
+];

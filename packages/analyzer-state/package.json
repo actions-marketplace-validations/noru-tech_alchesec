@@ -1,0 +1,11 @@
+{
+  "name": "@alchesec/analyzer-state",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alchesec/core": "workspace:*"
+  }
+}

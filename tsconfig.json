@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "lib": ["ESNext"],
+    "types": ["bun"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "paths": {
+      "@alchesec/core": ["./packages/core/src/index.ts"],
+      "@alchesec/analyzer-ast": ["./packages/analyzer-ast/src/index.ts"],
+      "@alchesec/analyzer-state": ["./packages/analyzer-state/src/index.ts"],
+      "@alchesec/rules": ["./packages/rules/src/index.ts"],
+      "@alchesec/policy": ["./packages/policy/src/index.ts"],
+      "@alchesec/reporters": ["./packages/reporters/src/index.ts"],
+      "@alchesec/mcp": ["./packages/mcp/src/index.ts"]
+    }
+  },
+  "include": ["packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "dist", "examples"]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@alchesec/rules",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alchesec/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@alchesec/analyzer-ast": "workspace:*",
+    "@alchesec/analyzer-state": "workspace:*"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "alchesec-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun check --no-script",
+    "scan": "bun packages/cli/src/bin.ts",
+    "bench": "bun scripts/bench.ts",
+    "new-rule": "bun scripts/new-rule.ts"
+  },
+  "devDependencies": {
+    "@alchesec/analyzer-ast": "workspace:*",
+    "@alchesec/core": "workspace:*",
+    "@alchesec/rules": "workspace:*",
+    "@types/bun": "latest",
+    "typescript": "^5.8.0"
+  }
+}

@@ -1,0 +1,351 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import {
+  analyzeAlchemyProject,
+  analyzeAlchemySnippet,
+} from "@alchesec/analyzer-ast";
+import {
+  compareGraphs,
+  computeStateVsAstDiff,
+  enrichGraphWithState,
+  parseAlchemyPlanOutput,
+} from "@alchesec/analyzer-state";
+import {
+  applyAutofixes,
+  evaluateRules,
+  loadConfig,
+  type PresetName,
+  type ScanResult,
+  type Severity,
+} from "@alchesec/core";
+import { startMcpStdioServer } from "@alchesec/mcp";
+import {
+  formatJson,
+  formatMarkdownPrComment,
+  formatNoruEvidence,
+  formatPretty,
+  formatSarif,
+} from "@alchesec/reporters";
+import { ALL_RULES, getRuleById } from "@alchesec/rules";
+
+export type OutputFormat = "pretty" | "sarif" | "json" | "markdown" | "noru";
+
+export interface CliOptions {
+  command: "scan" | "diff" | "rules" | "init" | "mcp" | "analyze-plan" | "help" | "version";
+  target: string;
+  format: OutputFormat;
+  deep: boolean;
+  fix: boolean;
+  fixDryRun: boolean;
+  includeUnsafe: boolean;
+  failOn?: Severity;
+  preset?: PresetName;
+  stage?: string;
+  baseRef?: string;
+  outputFile?: string;
+  showCompliance: boolean;
+  noColor: boolean;
+}
+
+export function parseCliArgs(argv: string[]): CliOptions {
+  const opts: CliOptions = {
+    command: "scan",
+    target: ".",
+    format: "pretty",
+    deep: false,
+    fix: false,
+    fixDryRun: false,
+    includeUnsafe: false,
+    showCompliance: false,
+    noColor: false,
+  };
+
+  const positionals: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "-h" || arg === "--help") {
+      opts.command = "help";
+      return opts;
+    }
+    if (arg === "-v" || arg === "--version") {
+      opts.command = "version";
+      return opts;
+    }
+    if (arg === "--deep") opts.deep = true;
+    else if (arg === "--fix") opts.fix = true;
+    else if (arg === "--fix-dry-run") opts.fixDryRun = true;
+    else if (arg === "--unsafe-fixes") opts.includeUnsafe = true;
+    else if (arg === "--compliance") opts.showCompliance = true;
+    else if (arg === "--no-color") opts.noColor = true;
+    else if (arg === "--format" || arg === "-f") {
+      opts.format = (argv[++i] ?? "pretty") as OutputFormat;
+    } else if (arg === "--fail-on") {
+      opts.failOn = argv[++i] as Severity;
+    } else if (arg === "--preset") {
+      opts.preset = argv[++i] as PresetName;
+    } else if (arg === "--stage") {
+      opts.stage = argv[++i];
+    } else if (arg === "--base") {
+      opts.baseRef = argv[++i];
+    } else if (arg === "--output" || arg === "-o") {
+      opts.outputFile = argv[++i];
+    } else if (!arg.startsWith("-")) {
+      positionals.push(arg);
+    }
+  }
+
+  const first = positionals[0];
+  if (
+    first === "scan" ||
+    first === "diff" ||
+    first === "rules" ||
+    first === "init" ||
+    first === "mcp" ||
+    first === "analyze-plan"
+  ) {
+    opts.command = first;
+    opts.target = positionals[1] ?? (first === "rules" ? "" : ".");
+  } else if (first) {
+    opts.command = "scan";
+    opts.target = first;
+  }
+
+  return opts;
+}
+
+function renderReport(result: ScanResult, opts: CliOptions): string {
+  switch (opts.format) {
+    case "sarif":
+      return formatSarif(result);
+    case "json":
+      return formatJson(result);
+    case "markdown":
+      return formatMarkdownPrComment(result);
+    case "noru":
+      return formatNoruEvidence(result);
+    case "pretty":
+    default:
+      return formatPretty(result, {
+        color: !opts.noColor,
+        showCompliance: opts.showCompliance,
+      });
+  }
+}
+
+function emitOutput(text: string, outputFile?: string): void {
+  if (outputFile) {
+    const resolved = resolve(outputFile);
+    mkdirSync(dirname(resolved), { recursive: true });
+    writeFileSync(resolved, text, "utf8");
+  } else {
+    process.stdout.write(`${text}\n`);
+  }
+}
+
+export async function runScan(opts: CliOptions): Promise<{ exitCode: number; result: ScanResult }> {
+  const started = performance.now();
+  const rootDir = resolve(opts.target || ".");
+  const fileConfig = await loadConfig(rootDir);
+  const mergedConfig = {
+    ...fileConfig,
+    deep: opts.deep || fileConfig.deep,
+    failOn: opts.failOn ?? fileConfig.failOn,
+    preset: opts.preset ?? fileConfig.preset,
+    stage: opts.stage ?? fileConfig.stage,
+  };
+
+  const graph = analyzeAlchemyProject(rootDir, { deep: mergedConfig.deep });
+  enrichGraphWithState(graph);
+  if (graph.stateContext.stateResources.length > 0) {
+    graph.planDiff = computeStateVsAstDiff(graph);
+  }
+
+  const result = evaluateRules(graph, ALL_RULES, mergedConfig, started);
+
+  if (opts.fix || opts.fixDryRun) {
+    const fixRes = applyAutofixes(result.activeFindings, graph.fileContents, {
+      dryRun: opts.fixDryRun,
+      includeUnsafe: opts.includeUnsafe,
+    });
+    const modeLabel = opts.fixDryRun ? "Dry-run" : "Applied";
+    process.stderr.write(
+      `[alchesec] ${modeLabel} ${fixRes.totalFixesApplied} hardening fix(es) across ${fixRes.appliedFiles.length} file(s).\n`,
+    );
+  }
+
+  emitOutput(renderReport(result, opts), opts.outputFile);
+  return { exitCode: result.shouldFail ? 1 : 0, result };
+}
+
+function loadGitRefGraph(rootDir: string, baseRef: string) {
+  const listProc = Bun.spawnSync(["git", "ls-tree", "-r", "--name-only", baseRef], {
+    cwd: rootDir,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (listProc.exitCode !== 0) {
+    throw new Error(`Unable to read git ref "${baseRef}": ${listProc.stderr.toString().trim()}`);
+  }
+  const files = listProc.stdout
+    .toString()
+    .split(/\r?\n/)
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.endsWith(".d.ts"));
+
+  let combinedCode = "";
+  for (const file of files) {
+    const show = Bun.spawnSync(["git", "show", `${baseRef}:${file}`], {
+      cwd: rootDir,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (show.exitCode === 0) {
+      const content = show.stdout.toString();
+      if (/alchemy|@alchemy\.run|Cloudflare|AWS\.|GCP\./i.test(content)) {
+        combinedCode += `\n// ${file}\n${content}\n`;
+      }
+    }
+  }
+  return analyzeAlchemySnippet(combinedCode, `${baseRef}:alchemy.run.ts`);
+}
+
+export async function runCli(argv: string[]): Promise<number> {
+  const opts = parseCliArgs(argv);
+
+  if (opts.command === "version") {
+    process.stdout.write("alchesec 0.1.0\n");
+    return 0;
+  }
+
+  if (opts.command === "help") {
+    process.stdout.write(`
+alchesec — Security Scanner, Blast-Radius Analyzer, Effect Guardrail & MCP Server for Alchemy
+
+Usage:
+  alchesec [path] [options]                 Scan an Alchemy project (default command)
+  alchesec scan [path] [options]            Scan TS stack + .alchemy/state
+  alchesec diff [path] [--base origin/main] Compute blast-radius & privilege escalation diff
+  alchesec analyze-plan                     Analyze piped \`alchemy plan\` output from stdin
+  alchesec rules [rule-id]                  List all 46 rules or inspect one rule in detail
+  alchesec init [path]                      Generate alchesec.config.ts
+  alchesec mcp                              Start stdio MCP server for AI coding agents
+
+Options:
+  -f, --format <pretty|sarif|json|markdown|noru>  Output format (default: pretty)
+  --deep                                          Enable Tier 2 TS compiler cross-file binding audit
+  --preset <default|strict|soc2|iso27001>         Compliance / severity preset
+  --stage <prod|staging|dev>                      Override inferred Alchemy stage
+  --fail-on <critical|high|medium|low>            Exit 1 at or above severity (default: high)
+  --compliance                                    Print detailed SOC 2 & ISO 27001 control table
+  --fix / --fix-dry-run                           Auto-harden safe findings in place (or preview)
+  -o, --output <file>                             Write report to file
+  --no-color                                      Disable ANSI colors
+`);
+    return 0;
+  }
+
+  if (opts.command === "mcp") {
+    await startMcpStdioServer();
+    return 0;
+  }
+
+  if (opts.command === "rules") {
+    if (opts.target) {
+      const rule = getRuleById(opts.target);
+      if (!rule) {
+        process.stderr.write(`Unknown rule ID: ${opts.target}\n`);
+        return 1;
+      }
+      process.stdout.write(
+        [
+          `${rule.id} — ${rule.title}`,
+          `Severity:   ${rule.severity.toUpperCase()}`,
+          `Provider:   ${rule.provider}`,
+          `SOC 2:      ${rule.compliance.soc2?.join(", ") ?? "—"}`,
+          `ISO 27001:  ${rule.compliance.iso27001?.join(", ") ?? "—"}`,
+          `CWE:        ${rule.compliance.cwe?.join(", ") ?? "—"}`,
+          ``,
+          rule.description,
+          rule.vulnerableExample ? `\nVulnerable:\n  ${rule.vulnerableExample}` : "",
+          rule.hardenedExample ? `\nHardened:\n  ${rule.hardenedExample}` : "",
+          "",
+        ].join("\n"),
+      );
+      return 0;
+    }
+
+    for (const r of ALL_RULES) {
+      process.stdout.write(
+        `${r.id.padEnd(15)} ${r.severity.toUpperCase().padEnd(9)} ${r.provider.padEnd(11)} ${r.title}\n`,
+      );
+    }
+    return 0;
+  }
+
+  if (opts.command === "init") {
+    const dir = resolve(opts.target || ".");
+    const cfgPath = resolve(dir, "alchesec.config.ts");
+    if (existsSync(cfgPath)) {
+      process.stderr.write(`Config already exists at ${cfgPath}\n`);
+      return 1;
+    }
+    writeFileSync(
+      cfgPath,
+      `import { defineConfig } from "@alchesec/core";
+
+export default defineConfig({
+  preset: "soc2",
+  failOn: "high",
+  deep: true,
+  // ignore: [
+  //   { ruleId: "CF-R2-001", resourceId: "MarketingAssets", reason: "Public marketing images" }
+  // ],
+});
+`,
+      "utf8",
+    );
+    process.stdout.write(`Created ${cfgPath}\n`);
+    return 0;
+  }
+
+  if (opts.command === "diff") {
+    const started = performance.now();
+    const rootDir = resolve(opts.target || ".");
+    const headGraph = analyzeAlchemyProject(rootDir, { deep: true });
+    enrichGraphWithState(headGraph);
+
+    if (opts.baseRef) {
+      const baseGraph = loadGitRefGraph(rootDir, opts.baseRef);
+      headGraph.planDiff = compareGraphs(baseGraph, headGraph);
+    } else {
+      headGraph.planDiff = computeStateVsAstDiff(headGraph);
+    }
+
+    const result = evaluateRules(
+      headGraph,
+      ALL_RULES,
+      { deep: true, failOn: opts.failOn, preset: opts.preset, stage: opts.stage },
+      started,
+    );
+    emitOutput(renderReport(result, opts), opts.outputFile);
+    return result.shouldFail ? 1 : 0;
+  }
+
+  if (opts.command === "analyze-plan") {
+    const started = performance.now();
+    const stdinText = await Bun.stdin.text();
+    const graph = analyzeAlchemyProject(resolve(opts.target || "."), { deep: opts.deep });
+    enrichGraphWithState(graph);
+    graph.planDiff = parseAlchemyPlanOutput(stdinText);
+    const result = evaluateRules(
+      graph,
+      ALL_RULES,
+      { deep: opts.deep, failOn: opts.failOn, preset: opts.preset, stage: opts.stage },
+      started,
+    );
+    emitOutput(renderReport(result, opts), opts.outputFile);
+    return result.shouldFail ? 1 : 0;
+  }
+
+  const { exitCode } = await runScan(opts);
+  return exitCode;
+}

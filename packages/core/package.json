@@ -1,0 +1,18 @@
+{
+  "name": "@alchesec/core",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ir": "./src/ir.ts",
+    "./rule": "./src/rule.ts",
+    "./engine": "./src/engine.ts",
+    "./compliance": "./src/compliance.ts",
+    "./suppressions": "./src/suppressions.ts",
+    "./autofix": "./src/autofix.ts",
+    "./config": "./src/config.ts"
+  },
+  "dependencies": {
+    "oxc-parser": "^0.61.0"
+  }
+}

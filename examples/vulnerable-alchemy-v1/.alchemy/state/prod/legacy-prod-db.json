@@ -1,0 +1,10 @@
+{
+  "id": "legacy-prod-db",
+  "kind": "cloudflare:d1:database",
+  "props": {
+    "databaseUrl": "postgresql://admin:SuperSecretPass123!@db.internal:5432/prod",
+    "encryptedToken": {
+      "@secret": "v1:AES256GCM:encryptedciphertextpayload=="
+    }
+  }
+}
