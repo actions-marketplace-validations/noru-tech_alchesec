@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CloudProvider, Severity } from "./ir.ts";
 
@@ -46,7 +46,7 @@ export async function loadConfig(rootDir: string): Promise<AlchesecConfig> {
     if (!existsSync(fullPath)) continue;
 
     if (filename.endsWith(".json")) {
-      const text = await Bun.file(fullPath).text();
+      const text = readFileSync(fullPath, "utf8");
       return JSON.parse(text) as AlchesecConfig;
     }
 

@@ -3,6 +3,8 @@ dist/
 coverage/
 .DS_Store
 *.log
+packages/cli/README.md
+packages/cli/LICENSE
 .alchemy/
 !examples/**/.alchemy/
 !packages/**/fixtures/**/.alchemy/

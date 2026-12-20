@@ -13,7 +13,16 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test
+      - run: bun run docs:check
       - run: bun run bench
+      - run: bun run build
+      - name: Smoke test bundled CLI on Node.js & Bun
+        run: |
+          node packages/cli/dist/bin.js --version
+          bun packages/cli/dist/bin.js --version

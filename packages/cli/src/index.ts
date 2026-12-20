@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
@@ -177,29 +178,35 @@ export async function runScan(opts: CliOptions): Promise<{ exitCode: number; res
   return { exitCode: result.shouldFail ? 1 : 0, result };
 }
 
-function loadGitRefGraph(rootDir: string, baseRef: string) {
-  const listProc = Bun.spawnSync(["git", "ls-tree", "-r", "--name-only", baseRef], {
-    cwd: rootDir,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (listProc.exitCode !== 0) {
-    throw new Error(`Unable to read git ref "${baseRef}": ${listProc.stderr.toString().trim()}`);
+async function readAllStdin(): Promise<string> {
+  process.stdin.setEncoding("utf8");
+  let out = "";
+  for await (const chunk of process.stdin) {
+    out += typeof chunk === "string" ? chunk : chunk.toString("utf8");
   }
-  const files = listProc.stdout
-    .toString()
+  return out;
+}
+
+function loadGitRefGraph(rootDir: string, baseRef: string) {
+  const listProc = spawnSync("git", ["ls-tree", "-r", "--name-only", baseRef], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  if (listProc.status !== 0) {
+    throw new Error(`Unable to read git ref "${baseRef}": ${(listProc.stderr ?? "").trim()}`);
+  }
+  const files = (listProc.stdout ?? "")
     .split(/\r?\n/)
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.endsWith(".d.ts"));
 
   let combinedCode = "";
   for (const file of files) {
-    const show = Bun.spawnSync(["git", "show", `${baseRef}:${file}`], {
+    const show = spawnSync("git", ["show", `${baseRef}:${file}`], {
       cwd: rootDir,
-      stdout: "pipe",
-      stderr: "pipe",
+      encoding: "utf8",
     });
-    if (show.exitCode === 0) {
-      const content = show.stdout.toString();
+    if (show.status === 0) {
+      const content = show.stdout ?? "";
       if (/alchemy|@alchemy\.run|Cloudflare|AWS\.|GCP\./i.test(content)) {
         combinedCode += `\n// ${file}\n${content}\n`;
       }
@@ -332,7 +339,7 @@ export default defineConfig({
 
   if (opts.command === "analyze-plan") {
     const started = performance.now();
-    const stdinText = await Bun.stdin.text();
+    const stdinText = await readAllStdin();
     const graph = analyzeAlchemyProject(resolve(opts.target || "."), { deep: opts.deep });
     enrichGraphWithState(graph);
     graph.planDiff = parseAlchemyPlanOutput(stdinText);

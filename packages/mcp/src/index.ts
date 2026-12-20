@@ -270,11 +270,11 @@ function executeTool(name: string, args: Record<string, unknown>): unknown {
 }
 
 export async function startMcpStdioServer(): Promise<void> {
-  const decoder = new TextDecoder();
+  process.stdin.setEncoding("utf8");
   let buffer = "";
 
-  for await (const chunk of Bun.stdin.stream()) {
-    buffer += decoder.decode(chunk, { stream: true });
+  for await (const chunk of process.stdin) {
+    buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
     let newlineIdx = buffer.indexOf("\n");
     while (newlineIdx !== -1) {
       const line = buffer.slice(0, newlineIdx).trim();

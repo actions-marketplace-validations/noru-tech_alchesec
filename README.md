@@ -1,35 +1,48 @@
 # alchesec
 
+[![CI](https://github.com/noru-tech/alchesec/actions/workflows/ci.yml/badge.svg)](https://github.com/noru-tech/alchesec/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Rules](https://img.shields.io/badge/rules-46%20checks-8957e5.svg)](./docs/rules/README.md)
+[![MCP Ready](https://img.shields.io/badge/MCP-built--in-2ea043.svg)](#mcp-server-for-ai-coding-agents)
+
 **The open-source security scanner, blast-radius analyzer, Effect policy guardrail, and MCP server for [Alchemy](https://alchemy.run) TypeScript IaC stacks.**
 
-> Traditional HCL/YAML scanners (`tfsec`, `trivy config`, `checkov`) cannot parse TypeScript Effect stacks, code-to-infra bindings, or `.alchemy/state/` snapshots. **alchesec** understands Alchemy v2 (Effect-TS) and Alchemy v1 natively — in under 200ms.
+> Traditional HCL/YAML scanners (`tfsec`, `trivy config`, `checkov`) cannot parse TypeScript Effect stacks, code-to-infra bindings, or `.alchemy/state/` snapshots. **alchesec** understands Alchemy v2 (Effect-TS) and Alchemy v1 natively — scanning 200+ resources in ~40ms via Rust-backed `oxc-parser`.
+
+<p align="center">
+  <img src="./docs/assets/demo.svg" alt="alchesec terminal demo showing Alchemy v2 security findings, code frames, autofix, and SOC 2 posture" width="880" />
+</p>
 
 ---
 
 ## Why `alchesec`?
 
 - **Alchemy-Native Security Moat:**
-  - **Code-to-Infra Privilege Audit (`ALC-IAM-001`):** Catches `ReadWriteBucketBinding` / broad bindings when your Worker or Lambda handler only invokes read operations — and auto-narrows to `ReadOnly`.
-  - **Public-to-Data Attack Paths (`ALC-PATH-001`):** Traces unauthenticated Workers, Lambda Function URLs, and Cloud Functions wired directly to D1, R2, DynamoDB, or Firestore without auth/Access guards.
-  - **Secrets & `.alchemy/state/` Hygiene (`ALC-SEC-*`, `ALC-STATE-*`):** Detects hardcoded literals, unredacted `process.env.*` secrets, untracked `.gitignore` for `.alchemy/`, and plaintext secrets leaking outside Alchemy's `{"@secret": ...}` ciphertext envelope.
+  - **Code-to-Infra Privilege Audit ([`ALC-IAM-001`](./docs/rules/alc-iam-001.md)):** Catches `ReadWriteBucketBinding` / broad bindings when your Worker or Lambda handler only invokes read operations — and auto-narrows to `ReadOnly`.
+  - **Public-to-Data Attack Paths ([`ALC-PATH-001`](./docs/rules/alc-path-001.md)):** Traces unauthenticated Workers, Lambda Function URLs, and Cloud Functions wired directly to D1, R2, DynamoDB, or Firestore without auth/Access guards.
+  - **Secrets & `.alchemy/state/` Hygiene ([`ALC-SEC-*`](./docs/rules/alc-sec-001.md), [`ALC-STATE-*`](./docs/rules/alc-state-001.md)):** Detects hardcoded literals, unredacted `process.env.*` secrets, missing `.gitignore` entries for `.alchemy/`, and plaintext secrets leaking outside Alchemy's `{"@secret": ...}` ciphertext envelope.
   - **Blast-Radius & PR Diff Analysis (`alchesec diff` / `analyze-plan`):** Flags destructive deletes/replaces on stateful databases/buckets and PR privilege escalations.
-- **46 Built-in Rules Across 4 Packs:**
-  - **Alchemy Core (12 rules)** · **Cloudflare (12 rules)** · **AWS (12 rules)** · **GCP (10 rules)**
+- **[46 Built-in Rules Across 4 Packs](./docs/rules/README.md):**
+  - **Alchemy Core (12)** · **Cloudflare (12)** · **AWS (12)** · **GCP (10)**
   - Every rule maps to **SOC 2 (TSC)**, **ISO/IEC 27001:2022 (Annex A)**, and **CWE**.
-- **Safe AST Autofixing (`--fix`):** Byte-span edits via Rust-powered `oxc-parser`, syntax-verified before writing.
+- **Safe AST Autofixing (`--fix`):** Byte-span edits via `oxc-parser`, syntax-verified before writing.
 - **Effect Deploy-Time Guardrails (`@alchesec/policy`):** Block insecure stacks in TypeScript before `alchemy deploy` touches any cloud API.
 - **Built-in MCP Server (`alchesec mcp`):** Let Claude Code, Cursor, Codex, and Antigravity harden `alchemy.run.ts` while writing code.
-- **Zero Lock-In, 100% MIT:** Zero telemetry, zero credentials required for static/state scans, native **SARIF 2.1.0** for GitHub Code Scanning, and optional `--format noru` compliance evidence export.
+- **Zero Lock-In, 100% MIT:** Runs on **Bun and Node.js 20+**, zero telemetry, zero cloud credentials required for static/state scans, native **SARIF 2.1.0** for GitHub Code Scanning, and optional `--format noru` compliance evidence export.
 
 ---
 
 ## Quick Start
 
-```bash
-# Scan your Alchemy repository in <200ms
-bunx alchesec
+Works on both **Bun** (`bunx`) and **Node.js 20+** (`npx`):
 
-# Deep cross-file binding & privilege analysis + SOC 2 compliance breakdown
+```bash
+# Scan your Alchemy repository in milliseconds
+bunx alchesec
+# or with Node.js:
+npx alchesec
+
+# Deep cross-file binding & privilege analysis + SOC 2 / ISO 27001 breakdown
 bunx alchesec scan . --deep --compliance
 
 # Preview & apply safe auto-hardening fixes
@@ -52,7 +65,7 @@ alchemy plan | bunx alchesec analyze-plan
 | Alchemy v2 (Effect-TS) & v1 TypeScript AST | **Yes** | No | No |
 | Code-to-Infra Binding Privilege Audit (`ReadWrite` -> `ReadOnly`) | **Yes** | No | No |
 | `.alchemy/state/*.json` Secret & Encryption Hygiene | **Yes** | No | No |
-| Cloudflare + AWS + GCP + Alchemy Core Rules | **Yes (46 rules)** | HCL/TF only | HCL/CFN/K8s |
+| Cloudflare + AWS + GCP + Alchemy Core Rules | **Yes ([46 rules](./docs/rules/README.md))** | HCL/TF only | HCL/CFN/K8s |
 | Deploy-Time TypeScript / Effect Policy Guardrails | **Yes (`@alchesec/policy`)** | No | No |
 | Built-in MCP Server for AI Coding Agents | **Yes (`alchesec mcp`)** | No | No |
 | SARIF 2.1.0 + SOC 2 / ISO 27001 Control Mapping | **Yes** | Partial | Yes |
@@ -94,8 +107,8 @@ Prevent AI coding assistants from introducing public buckets, plaintext secrets,
 {
   "mcpServers": {
     "alchesec": {
-      "command": "bunx",
-      "args": ["alchesec", "mcp"]
+      "command": "npx",
+      "args": ["-y", "alchesec", "mcp"]
     }
   }
 }
@@ -142,11 +155,23 @@ export const BrandAssets = Cloudflare.R2.Bucket("BrandAssets", {
 
 ---
 
+## Rule Catalog & Compliance Matrices
+
+Browse all 46 rules, SOC 2 Trust Services Criteria mappings, and ISO/IEC 27001:2022 Annex A coverage in **[docs/rules/README.md](./docs/rules/README.md)**, or inspect any rule from your terminal:
+
+```bash
+bunx alchesec rules
+bunx alchesec rules ALC-IAM-001
+```
+
+---
+
 ## Contributing a Rule in 15 Minutes
 
 ```bash
 bun install
 bun run new-rule cloudflare CF-QUE-001 "Queue missing dead-letter queue"
+bun run docs:generate
 bun test
 ```
 

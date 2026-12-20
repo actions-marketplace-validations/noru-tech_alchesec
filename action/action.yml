@@ -47,17 +47,24 @@ runs:
       with:
         bun-version: latest
 
+    - name: Install Alchesec Action Dependencies
+      shell: bash
+      run: |
+        cd "${{ github.action_path }}/.."
+        bun install --frozen-lockfile --ignore-scripts
+
     - name: Run Alchesec scan (SARIF + Markdown)
       id: scan
       shell: bash
       run: |
+        ALCHESEC_BIN="${{ github.action_path }}/../packages/cli/src/bin.ts"
         DEEP_FLAG=""
         if [ "${{ inputs.deep }}" = "true" ]; then
           DEEP_FLAG="--deep"
         fi
 
         set +e
-        bunx alchesec scan "${{ inputs.path }}" \
+        bun "$ALCHESEC_BIN" scan "${{ inputs.path }}" \
           $DEEP_FLAG \
           --preset "${{ inputs.preset }}" \
           --stage "${{ inputs.stage }}" \
@@ -67,7 +74,7 @@ runs:
         EXIT_CODE=$?
         set -e
 
-        bunx alchesec scan "${{ inputs.path }}" \
+        bun "$ALCHESEC_BIN" scan "${{ inputs.path }}" \
           $DEEP_FLAG \
           --preset "${{ inputs.preset }}" \
           --stage "${{ inputs.stage }}" \
@@ -76,7 +83,7 @@ runs:
           --output alchesec-pr.md || true
 
         if [ -n "${{ inputs.noru-evidence-path }}" ]; then
-          bunx alchesec scan "${{ inputs.path }}" \
+          bun "$ALCHESEC_BIN" scan "${{ inputs.path }}" \
             $DEEP_FLAG \
             --preset "${{ inputs.preset }}" \
             --stage "${{ inputs.stage }}" \

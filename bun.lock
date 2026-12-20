@@ -32,9 +32,13 @@
       "name": "alchesec",
       "version": "0.1.0",
       "bin": {
-        "alchesec": "./src/bin.ts",
+        "alchesec": "./dist/bin.js",
       },
       "dependencies": {
+        "oxc-parser": "^0.61.0",
+        "typescript": "^5.8.0",
+      },
+      "devDependencies": {
         "@alchesec/analyzer-ast": "workspace:*",
         "@alchesec/analyzer-state": "workspace:*",
         "@alchesec/core": "workspace:*",

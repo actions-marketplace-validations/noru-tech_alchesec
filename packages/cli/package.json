@@ -10,14 +10,46 @@
     "directory": "packages/cli"
   },
   "bugs": "https://github.com/noru-tech/alchesec/issues",
+  "keywords": [
+    "alchemy",
+    "alchemy-run",
+    "iac",
+    "security",
+    "scanner",
+    "linter",
+    "effect-ts",
+    "cloudflare",
+    "aws",
+    "gcp",
+    "soc2",
+    "iso27001",
+    "sarif",
+    "mcp",
+    "devsecops"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "bin": {
-    "alchesec": "./src/bin.ts"
+    "alchesec": "./dist/bin.js"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepublishOnly": "bun ../../scripts/build-cli.ts"
   },
   "dependencies": {
+    "oxc-parser": "^0.61.0",
+    "typescript": "^5.8.0"
+  },
+  "devDependencies": {
     "@alchesec/core": "workspace:*",
     "@alchesec/analyzer-ast": "workspace:*",
     "@alchesec/analyzer-state": "workspace:*",

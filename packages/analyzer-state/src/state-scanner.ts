@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type {
@@ -143,13 +144,12 @@ function collectJsonFiles(dir: string): string[] {
 function checkGitTrackedAlchemyFiles(rootDir: string): string[] {
   if (!existsSync(join(rootDir, ".git"))) return [];
   try {
-    const proc = Bun.spawnSync(["git", "ls-files", ".alchemy"], {
+    const proc = spawnSync("git", ["ls-files", ".alchemy"], {
       cwd: rootDir,
-      stdout: "pipe",
-      stderr: "pipe",
+      encoding: "utf8",
     });
-    if (proc.exitCode !== 0) return [];
-    const output = proc.stdout.toString().trim();
+    if (proc.status !== 0) return [];
+    const output = (proc.stdout ?? "").trim();
     return output ? output.split("\n").map((l) => l.trim()).filter(Boolean) : [];
   } catch {
     return [];

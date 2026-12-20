@@ -7,10 +7,13 @@
     "packages/*"
   ],
   "scripts": {
+    "build": "bun scripts/build-cli.ts",
     "test": "bun test",
     "typecheck": "bun check --no-script",
     "scan": "bun packages/cli/src/bin.ts",
     "bench": "bun scripts/bench.ts",
+    "docs:generate": "bun scripts/generate-docs.ts",
+    "docs:check": "bun scripts/generate-docs.ts --check",
     "new-rule": "bun scripts/new-rule.ts"
   },
   "devDependencies": {
