@@ -1,9 +1,10 @@
 # alchesec
 
+[![npm version](https://img.shields.io/npm/v/alchesec.svg)](https://www.npmjs.com/package/alchesec)
 [![CI](https://github.com/noru-tech/alchesec/actions/workflows/ci.yml/badge.svg)](https://github.com/noru-tech/alchesec/actions/workflows/ci.yml)
 [![Playground](https://img.shields.io/badge/Playground-Try%20Live-a855f7.svg)](https://noru-tech.github.io/alchesec/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Rules](https://img.shields.io/badge/rules-46%20checks-8957e5.svg)](./docs/rules/README.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/noru-tech/alchesec/blob/main/LICENSE)
+[![Rules](https://img.shields.io/badge/rules-46%20checks-8957e5.svg)](https://github.com/noru-tech/alchesec/blob/main/docs/rules/README.md)
 [![MCP Ready](https://img.shields.io/badge/MCP-built--in-2ea043.svg)](#mcp-server-for-ai-coding-agents)
 
 **The open-source security scanner, blast-radius analyzer, Effect policy guardrail, and MCP server for [Alchemy](https://alchemy.run) TypeScript IaC stacks.**
@@ -13,7 +14,7 @@
 > Traditional HCL/YAML scanners (`tfsec`, `trivy config`, `checkov`) cannot parse TypeScript Effect stacks, code-to-infra bindings, or `.alchemy/state/` snapshots. **alchesec** understands Alchemy v2 (Effect-TS) and Alchemy v1 natively — scanning 200+ resources in ~40ms via Rust-backed `oxc-parser`.
 
 <p align="center">
-  <img src="./docs/assets/demo.svg" alt="alchesec terminal demo showing Alchemy v2 security findings, code frames, autofix, and SOC 2 posture" width="880" />
+  <img src="https://raw.githubusercontent.com/noru-tech/alchesec/main/docs/assets/demo.svg" alt="alchesec terminal demo showing Alchemy v2 security findings, code frames, autofix, and SOC 2 posture" width="880" />
 </p>
 
 ---

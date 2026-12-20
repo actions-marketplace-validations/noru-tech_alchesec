@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { chmodSync, copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
@@ -31,7 +31,14 @@ if (!buildResult.success) {
 }
 
 chmodSync(resolve(outDir, "bin.js"), 0o755);
-copyFileSync(resolve(root, "README.md"), resolve(cliDir, "README.md"));
+
+// Rewrite relative repo links in README.md to absolute GitHub URLs so every link & image works on npmjs.com
+const rootReadme = readFileSync(resolve(root, "README.md"), "utf8");
+const npmReadme = rootReadme.replace(
+  /\]\(\.\/([^)]+)\)/g,
+  "](https://github.com/noru-tech/alchesec/blob/main/$1)",
+);
+writeFileSync(resolve(cliDir, "README.md"), npmReadme, "utf8");
 copyFileSync(resolve(root, "LICENSE"), resolve(cliDir, "LICENSE"));
 
 console.log(
