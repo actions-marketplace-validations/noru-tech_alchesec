@@ -22,6 +22,7 @@ jobs:
       - run: bun run docs:check
       - run: bun run bench
       - run: bun run build
+      - run: bun run build:playground
       - name: Smoke test bundled CLI on Node.js & Bun
         run: |
           node packages/cli/dist/bin.js --version

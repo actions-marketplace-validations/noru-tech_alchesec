@@ -4,7 +4,7 @@
     "module": "Preserve",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
-    "lib": ["ESNext"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["bun"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -17,7 +17,10 @@
     "noEmit": true,
     "paths": {
       "@alchesec/core": ["./packages/core/src/index.ts"],
+      "@alchesec/core/browser": ["./packages/core/src/browser.ts"],
+      "@alchesec/core/rule": ["./packages/core/src/rule.ts"],
       "@alchesec/analyzer-ast": ["./packages/analyzer-ast/src/index.ts"],
+      "@alchesec/analyzer-ast/browser": ["./packages/analyzer-ast/src/browser.ts"],
       "@alchesec/analyzer-state": ["./packages/analyzer-state/src/index.ts"],
       "@alchesec/rules": ["./packages/rules/src/index.ts"],
       "@alchesec/policy": ["./packages/policy/src/index.ts"],
@@ -25,6 +28,6 @@
       "@alchesec/mcp": ["./packages/mcp/src/index.ts"]
     }
   },
-  "include": ["packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "scripts/**/*.ts"],
+  "include": ["packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "apps/*/src/**/*.ts", "apps/*/test/**/*.ts", "scripts/**/*.ts"],
   "exclude": ["node_modules", "dist", "examples"]
 }

@@ -1,5 +1,5 @@
-import { relative } from "node:path";
-import type { ScanResult } from "@alchesec/core";
+import type { ScanResult } from "@alchesec/core/browser";
+import { toRelativePath } from "./path-util.ts";
 
 export function formatJson(result: ScanResult): string {
   return JSON.stringify(
@@ -16,7 +16,7 @@ export function formatJson(result: ScanResult): string {
         span: f.span
           ? {
               ...f.span,
-              filePath: relative(result.graph.rootDir, f.span.filePath),
+              filePath: toRelativePath(result.graph.rootDir, f.span.filePath),
             }
           : undefined,
       })),
@@ -56,7 +56,7 @@ export function formatNoruEvidence(result: ScanResult): string {
         reason: f.suppressed?.reason ?? "",
         missingReason: f.suppressed?.missingReason ?? false,
         filePath: f.suppressed?.filePath
-          ? relative(result.graph.rootDir, f.suppressed.filePath)
+          ? toRelativePath(result.graph.rootDir, f.suppressed.filePath)
           : undefined,
         line: f.suppressed?.line,
       })),
@@ -71,7 +71,7 @@ export function formatNoruEvidence(result: ScanResult): string {
         compliance: f.compliance,
         location: f.span
           ? {
-              filePath: relative(result.graph.rootDir, f.span.filePath),
+              filePath: toRelativePath(result.graph.rootDir, f.span.filePath),
               line: f.span.startLine,
             }
           : undefined,

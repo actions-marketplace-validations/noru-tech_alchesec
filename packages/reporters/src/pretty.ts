@@ -1,5 +1,5 @@
-import { relative } from "node:path";
-import type { Finding, ScanResult, Severity } from "@alchesec/core";
+import type { Finding, ScanResult, Severity } from "@alchesec/core/browser";
+import { toRelativePath } from "./path-util.ts";
 
 export interface PrettyReporterOptions {
   color?: boolean;
@@ -74,7 +74,7 @@ export function formatPretty(
   } else {
     for (const f of result.activeFindings) {
       const loc = f.span
-        ? `${relative(result.graph.rootDir, f.span.filePath)}:${f.span.startLine}:${f.span.startColumn}`
+        ? `${toRelativePath(result.graph.rootDir, f.span.filePath)}:${f.span.startLine}:${f.span.startColumn}`
         : f.resourceId ?? "project";
 
       const compTags: string[] = [];

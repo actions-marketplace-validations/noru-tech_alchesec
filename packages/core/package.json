@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./browser": "./src/browser.ts",
     "./ir": "./src/ir.ts",
     "./rule": "./src/rule.ts",
     "./engine": "./src/engine.ts",

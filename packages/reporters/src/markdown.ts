@@ -1,5 +1,5 @@
-import { relative } from "node:path";
-import type { ScanResult } from "@alchesec/core";
+import type { ScanResult } from "@alchesec/core/browser";
+import { toRelativePath } from "./path-util.ts";
 
 export function formatMarkdownPrComment(result: ScanResult): string {
   const s = result.summary;
@@ -37,7 +37,7 @@ export function formatMarkdownPrComment(result: ScanResult): string {
     lines.push("| :--- | :--- | :--- | :--- | :--- |");
     for (const f of result.activeFindings) {
       const loc = f.span
-        ? `\`${relative(result.graph.rootDir, f.span.filePath)}:${f.span.startLine}\``
+        ? `\`${toRelativePath(result.graph.rootDir, f.span.filePath)}:${f.span.startLine}\``
         : `\`${f.resourceId ?? "project"}\``;
       const comp = [
         ...(f.compliance.soc2?.map((c) => `SOC2 ${c}`) ?? []),

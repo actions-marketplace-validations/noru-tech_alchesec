@@ -1,11 +1,14 @@
 # alchesec
 
 [![CI](https://github.com/noru-tech/alchesec/actions/workflows/ci.yml/badge.svg)](https://github.com/noru-tech/alchesec/actions/workflows/ci.yml)
+[![Playground](https://img.shields.io/badge/Playground-Try%20Live-a855f7.svg)](https://noru-tech.github.io/alchesec/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Rules](https://img.shields.io/badge/rules-46%20checks-8957e5.svg)](./docs/rules/README.md)
 [![MCP Ready](https://img.shields.io/badge/MCP-built--in-2ea043.svg)](#mcp-server-for-ai-coding-agents)
 
 **The open-source security scanner, blast-radius analyzer, Effect policy guardrail, and MCP server for [Alchemy](https://alchemy.run) TypeScript IaC stacks.**
+
+> **[Try the 100% Client-Side Browser Playground →](https://noru-tech.github.io/alchesec/)** — Paste any `alchemy.run.ts`, click **Auto-Harden (`--fix`)**, and inspect live SOC 2 / ISO 27001 readiness and SARIF output without installing anything.
 
 > Traditional HCL/YAML scanners (`tfsec`, `trivy config`, `checkov`) cannot parse TypeScript Effect stacks, code-to-infra bindings, or `.alchemy/state/` snapshots. **alchesec** understands Alchemy v2 (Effect-TS) and Alchemy v1 natively — scanning 200+ resources in ~40ms via Rust-backed `oxc-parser`.
 

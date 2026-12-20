@@ -1,5 +1,5 @@
-import { relative } from "node:path";
-import type { ScanResult, Severity } from "@alchesec/core";
+import type { ScanResult, Severity } from "@alchesec/core/browser";
+import { toRelativePath } from "./path-util.ts";
 
 function toSarifLevel(sev: Severity): "error" | "warning" | "note" {
   if (sev === "critical" || sev === "high") return "error";
@@ -65,7 +65,7 @@ export function formatSarif(result: ScanResult): string {
                 {
                   physicalLocation: {
                     artifactLocation: {
-                      uri: relative(result.graph.rootDir, f.span.filePath).replace(/\\/g, "/"),
+                      uri: toRelativePath(result.graph.rootDir, f.span.filePath),
                     },
                     region: {
                       startLine: f.span.startLine,

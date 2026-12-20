@@ -1,0 +1,13 @@
+{
+  "name": "@alchesec/playground",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@alchesec/analyzer-ast": "workspace:*",
+    "@alchesec/core": "workspace:*",
+    "@alchesec/reporters": "workspace:*",
+    "@alchesec/rules": "workspace:*",
+    "@babel/parser": "^7.26.0"
+  }
+}

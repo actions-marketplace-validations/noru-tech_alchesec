@@ -3,7 +3,7 @@ import {
   ruleDocsUrl,
   type Finding,
   type SecurityRule,
-} from "@alchesec/core";
+} from "@alchesec/core/rule";
 import {
   buildInsertPropertyFix,
   getBoolProp,

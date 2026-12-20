@@ -4,10 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
     "build": "bun scripts/build-cli.ts",
+    "build:playground": "bun scripts/build-playground.ts",
     "test": "bun test",
     "typecheck": "bun check --no-script",
     "scan": "bun packages/cli/src/bin.ts",
