@@ -126,7 +126,7 @@ Tools exposed: `scan_alchemy_project`, `analyze_alchemy_snippet`, `explain_rule`
 
 ```bash
 bun add -d alchesec
-# or: npm install -D alchesec
+# or: npm install alchesec --save-dev
 ```
 
 ```ts
