@@ -259,4 +259,55 @@ export const bucket = AWS.S3.Bucket("Logs", { encryption: { algorithm: "AES256" 
     const second = evaluateRules(secondGraph, ALL_RULES, { stage: "prod" });
     expect(second.activeFindings).toEqual([]);
   });
+
+  test("handles real-world Alchemy v2 curried class syntax, nested compatibility.date, forceDestroy, and conditional stateStore", () => {
+    const realWorldV2 = `
+import * as Alchemy from "alchemy";
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Effect from "effect/Effect";
+
+export const Database = Cloudflare.D1.Database("Database", { forceDestroy: true });
+
+export default class Api extends Cloudflare.Worker<Api>()(
+  "Api",
+  {
+    main: import.meta.url,
+    compatibility: { date: "2026-09-25" },
+    observability: { enabled: true },
+  },
+  Effect.gen(function* () {
+    const d1 = yield* Cloudflare.D1.QueryDatabase(Database);
+    return { fetch: Effect.succeed(d1) };
+  }),
+) {}
+
+export const Stack = Alchemy.Stack(
+  "real-stack",
+  {
+    stage: "prod",
+    stateStore: (scope: any) =>
+      scope.local ? new FileSystemStateStore(scope) : new CloudflareStateStore(scope),
+  },
+  Effect.gen(function* () {
+    return {};
+  }),
+);
+`;
+    const graph = analyzeAlchemySnippet(realWorldV2);
+    const res = evaluateRules(graph, ALL_RULES, { deep: true, stage: "prod" });
+    const ids = new Set(res.activeFindings.map((f) => f.ruleId));
+
+    // Curried class Worker and D1 resource + binding edge extracted!
+    expect(graph.resources.map((r) => r.id)).toContain("Api");
+    expect(graph.resources.map((r) => r.id)).toContain("Database");
+    expect(graph.bindings.some((b) => b.fromResourceId === "Api" && b.toResourceId === "Database")).toBe(true);
+    // forceDestroy: true flagged in ALC-RES-001
+    expect(ids.has("ALC-RES-001")).toBe(true);
+    // Public curried Api -> Database flagged in ALC-PATH-001
+    expect(ids.has("ALC-PATH-001")).toBe(true);
+    // Nested compatibility.date suppresses false positive on CF-WKR-002
+    expect(ids.has("CF-WKR-002")).toBe(false);
+    // Conditional dev-local / prod-remote stateStore suppresses false positive on ALC-STATE-003
+    expect(ids.has("ALC-STATE-003")).toBe(false);
+  });
 });

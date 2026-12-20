@@ -47,6 +47,18 @@ function getMemberChain(node: AstNode): string | undefined {
   if (node.type === "Identifier" && typeof node.name === "string") {
     return node.name;
   }
+  // Unwrap TS instantiation expressions like `Cloudflare.Worker<Api>`
+  if (node.type === "TSInstantiationExpression" && isAstNode(node.expression)) {
+    return getMemberChain(node.expression);
+  }
+  // Unwrap curried zero-arg Alchemy v2 class factory calls like `Cloudflare.Worker<Api>()(...)`
+  if (
+    node.type === "CallExpression" &&
+    isAstNode(node.callee) &&
+    (!Array.isArray(node.arguments) || node.arguments.length === 0)
+  ) {
+    return getMemberChain(node.callee);
+  }
   if (node.type === "MemberExpression") {
     const obj = isAstNode(node.object) ? getMemberChain(node.object) : undefined;
     const prop =
@@ -266,16 +278,25 @@ function classifyBindingPrivilege(symbolName: string): PrivilegeLevel {
   if (s.includes("admin") || s.includes("fullaccess") || s.includes("wildcard") || s.includes("*")) {
     return "admin";
   }
-  if (s.includes("readwrite") || (s.includes("read") && s.includes("write"))) {
+  if (
+    s.includes("readwrite") ||
+    s.includes("querydatabase") ||
+    (s.includes("read") && s.includes("write"))
+  ) {
     return "read-write";
   }
-  if (s.includes("write") || s.includes("put") || s.includes("delete")) {
+  if (
+    s.includes("write") ||
+    s.includes("put") ||
+    s.includes("delete") ||
+    s.includes("send")
+  ) {
     return "write";
   }
   if (s.includes("readonly") || s.includes("getobject") || s.includes("read")) {
     return "read";
   }
-  if (s.includes("invoke")) return "invoke";
+  if (s.includes("invoke") || s.includes("connect")) return "invoke";
   return "unknown";
 }
 
@@ -538,11 +559,14 @@ export function extractFileToGraphWithParser(
   // Pass 3: Extract Stacks and Resources
   walkAst(program, (n) => {
     if (n.type !== "CallExpression" || !isAstNode(n.callee)) return;
+    // Skip inner zero-arg curried factory call like `Cloudflare.Worker<Api>()` — the outer call carries args
+    const args = Array.isArray(n.arguments) ? n.arguments : [];
+    if (args.length === 0) return;
+
     const rawChain = getMemberChain(n.callee);
     if (!rawChain) return;
 
     const canonical = resolveCanonicalCallPath(rawChain, imports);
-    const args = Array.isArray(n.arguments) ? n.arguments : [];
     const callSpan =
       typeof n.start === "number" && typeof n.end === "number"
         ? createSpan(filePath, source, n.start, n.end)
@@ -573,10 +597,12 @@ export function extractFileToGraphWithParser(
 
       const stateRaw = cfg.state?.raw ?? cfg.stateStore?.raw ?? "";
       let stateBackend: StackNode["stateBackend"] = "unknown";
-      if (/localState|FileSystemStateStore/i.test(stateRaw)) {
-        stateBackend = "local";
-      } else if (/Cloudflare\.state|AWS\.state|S3StateStore|R2StateStore|remote/i.test(stateRaw)) {
+      const hasRemote = /Cloudflare\.state|AWS\.state|GCP\.state|CloudflareStateStore|S3StateStore|R2StateStore|remote/i.test(stateRaw);
+      const hasLocal = /localState|FileSystemStateStore/i.test(stateRaw);
+      if (hasRemote) {
         stateBackend = "remote";
+      } else if (hasLocal) {
+        stateBackend = "local";
       }
 
       const fullCallText =

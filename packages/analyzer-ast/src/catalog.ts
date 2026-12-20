@@ -55,8 +55,110 @@ export const RESOURCE_CATALOG: Record<string, ResourceCatalogEntry> = {
     isStateful: false,
     isPublicEntrypoint: true,
   },
+  "cloudflare.durableobject": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:durable-object",
+    isStateful: true,
+    isPublicEntrypoint: false,
+  },
+  "cloudflare.queues.queue": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:queues:queue",
+    isStateful: true,
+    isPublicEntrypoint: false,
+  },
+  "cloudflare.hyperdrive.connection": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:hyperdrive",
+    isStateful: true,
+    isPublicEntrypoint: false,
+  },
+  "cloudflare.website.vite": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "cloudflare.website.nextjs": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "cloudflare.website.staticsite": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "cloudflare.website.astro": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "cloudflare.website.nuxt": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "cloudflare.website.sveltekit": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "cloudflare.website.reactrouter": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "cloudflare.website.tanstackstart": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "cloudflare.website.foldkit": {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
   // Cloudflare v1
   worker: {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  nextjs: {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  vite: {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  astro: {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  sveltekit: {
+    provider: "cloudflare",
+    resourceType: "cloudflare:worker",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  nuxt: {
     provider: "cloudflare",
     resourceType: "cloudflare:worker",
     isStateful: false,
@@ -154,6 +256,12 @@ export const RESOURCE_CATALOG: Record<string, ResourceCatalogEntry> = {
     isStateful: true,
     isPublicEntrypoint: false,
   },
+  "aws.rds.aurora": {
+    provider: "aws",
+    resourceType: "aws:rds:instance",
+    isStateful: true,
+    isPublicEntrypoint: false,
+  },
   "aws.sqs.queue": {
     provider: "aws",
     resourceType: "aws:sqs:queue",
@@ -172,11 +280,35 @@ export const RESOURCE_CATALOG: Record<string, ResourceCatalogEntry> = {
     isStateful: false,
     isPublicEntrypoint: true,
   },
+  "aws.ecs.task": {
+    provider: "aws",
+    resourceType: "aws:ecs:task-definition",
+    isStateful: false,
+    isPublicEntrypoint: false,
+  },
   "aws.ecs.taskdefinition": {
     provider: "aws",
     resourceType: "aws:ecs:task-definition",
     isStateful: false,
     isPublicEntrypoint: false,
+  },
+  "aws.website.vite": {
+    provider: "aws",
+    resourceType: "aws:s3:bucket",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "aws.website.nextjs": {
+    provider: "aws",
+    resourceType: "aws:lambda:function",
+    isStateful: false,
+    isPublicEntrypoint: true,
+  },
+  "aws.website.nuxt": {
+    provider: "aws",
+    resourceType: "aws:lambda:function",
+    isStateful: false,
+    isPublicEntrypoint: true,
   },
 
   // GCP v2 & v1
@@ -256,6 +388,18 @@ export const RESOURCE_CATALOG: Record<string, ResourceCatalogEntry> = {
     provider: "gcp",
     resourceType: "gcp:project",
     isStateful: false,
+    isPublicEntrypoint: false,
+  },
+  "gcp.bigquery.dataset": {
+    provider: "gcp",
+    resourceType: "gcp:bigquery:dataset",
+    isStateful: true,
+    isPublicEntrypoint: false,
+  },
+  "gcp.bigquery.table": {
+    provider: "gcp",
+    resourceType: "gcp:bigquery:table",
+    isStateful: true,
     isPublicEntrypoint: false,
   },
 

@@ -219,7 +219,7 @@ export async function runCli(argv: string[]): Promise<number> {
   const opts = parseCliArgs(argv);
 
   if (opts.command === "version") {
-    process.stdout.write("alchesec 0.1.0\n");
+    process.stdout.write("alchesec 0.1.1\n");
     return 0;
   }
 

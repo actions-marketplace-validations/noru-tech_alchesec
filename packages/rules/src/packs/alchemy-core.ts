@@ -347,7 +347,10 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
           "deleteProtection",
           "protect",
         );
-        const retain = removalPolicy === "retain" || deletionProtection === true;
+        const forceDestroy = getBoolProp(res.properties, "forceDestroy");
+        const retain =
+          forceDestroy !== true &&
+          (removalPolicy === "retain" || deletionProtection === true);
         if (retain) continue;
 
         findings.push({
@@ -356,7 +359,10 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
           severity: "high",
           provider: "alchemy",
           resourceId: res.id,
-          message: `Stateful resource "${res.id}" (${res.resourceType}) has no deletion protection or RemovalPolicy.Retain configured.`,
+          message:
+            forceDestroy === true
+              ? `Stateful resource "${res.id}" (${res.resourceType}) sets \`forceDestroy: true\`, permitting destructive teardown of non-empty data in production.`
+              : `Stateful resource "${res.id}" (${res.resourceType}) has no deletion protection or RemovalPolicy.Retain configured.`,
           remediation:
             'Add `removalPolicy: "retain"` (or `deletionProtection: true`) so refactors or teardown runs cannot silently destroy production data.',
           docsUrl: ruleDocsUrl("ALC-RES-001"),

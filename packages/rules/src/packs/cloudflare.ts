@@ -62,7 +62,10 @@ export const CLOUDFLARE_RULES: SecurityRule[] = [
       const findings: Finding[] = [];
       for (const res of graph.resources) {
         if (res.resourceType !== "cloudflare:worker") continue;
-        const compat = getStringProp(res.properties, "compatibilityDate", "compatibility_date");
+        const compatObj = getObjectProp(res.properties, "compatibility");
+        const compat =
+          getStringProp(res.properties, "compatibilityDate", "compatibility_date") ??
+          (compatObj ? getStringProp(compatObj, "date") : undefined);
         if (compat) continue;
 
         findings.push({
