@@ -10,7 +10,7 @@
 
 ## Summary
 
-Stacks declaring secrets should configure Alchemy StateEncryption or a state password so state snapshots remain encrypted at rest.
+Stacks declaring secrets should configure Alchemy StateEncryption, a state password, or an encrypted remote state store (such as Cloudflare.state()) so state snapshots remain encrypted at rest.
 
 ## Compliance & Security Mappings
 
@@ -26,4 +26,4 @@ If this configuration is intentional, add an inline suppression comment with an 
 // alchesec-ignore ALC-STATE-004: <explain why this exception is acceptable>
 ```
 
-[← Back to all 50 rules](./README.md)
+[← Back to all 78 rules](./README.md)

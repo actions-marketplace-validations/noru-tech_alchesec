@@ -74,6 +74,8 @@ export interface ResourceNode {
     servesHtml?: boolean;
     setsSecurityHeaders?: boolean;
     hasAuthGuard?: boolean;
+    authReason?: string;
+    authSource?: "handler" | "iap" | "access" | "annotation" | "config";
     hasRateLimitOrTurnstile?: boolean;
     kvWritesWithoutTtl?: Array<{ key: string; span?: SourceSpan }>;
     observedOperationsByTarget?: Record<string, string[]>;
@@ -110,6 +112,7 @@ export interface StackNode {
   stateBackend: "local" | "remote" | "unknown";
   hasStateEncryption: boolean;
   usesSecrets: boolean;
+  defaultRemovalPolicy?: "retain" | "protect" | "destroy";
   source?: SourceSpan;
 }
 

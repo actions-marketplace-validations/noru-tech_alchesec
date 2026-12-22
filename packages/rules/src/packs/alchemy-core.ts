@@ -7,8 +7,10 @@ import {
 } from "@alchesec/core/browser";
 import {
   buildInsertPropertyFix,
+  buildRemovalPolicyFix,
   getBoolProp,
   getStringProp,
+  hasDeletionOrRetentionProtection,
   isProdContext,
   walkProperties,
 } from "../helpers.ts";
@@ -26,6 +28,7 @@ const FALLBACK_SECRET_RE =
   /(?:(?:process\.env|Bun\.env|env)\.([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|PRIVATE_KEY|SIGNING_KEY|WEBHOOK_SECRET|DATABASE_URL|AUTH_KEY))\s*(?:\?\?|\|\|)\s*["'`]([^"'`\n]{6,})["'`]|Config\.(?:redacted|Redacted|string|String)\s*\(\s*["']([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|PRIVATE_KEY|SIGNING_KEY|WEBHOOK_SECRET|DATABASE_URL|AUTH_KEY))["']\s*\)\.pipe\s*\([^)]{0,120}withDefault\s*\(\s*["'`]([^"'`\n]{6,})["'`])/g;
 
 const NON_SECRET_SUFFIX_RE = /(?:_KID|_KEY_ID|_PUBLIC_KEY|_HEADER|_NAME|_LABEL|_URL_BASE)$/i;
+const SECRET_IDENTIFIER_KEY_RE = /^(?:secretId|secretName|secretRef|secretKeyRef|secretPath|secretArn)$/i;
 
 const DISABLED_TLS_RE = /\brejectUnauthorized\s*:\s*false\b|\bsslmode\s*=\s*disable\b/gi;
 
@@ -88,6 +91,10 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
           if (val.kind !== "literal" || typeof val.value !== "string") return;
           const str = val.value.trim();
           if (str.length < 8) return;
+          const isPublicAccessKeyId =
+            /(?:access[_-]?key[_-]?id|awsaccesskeyid)$/i.test(key) &&
+            /^AKIA[0-9A-Z]{16}$/.test(str);
+          if (isPublicAccessKeyId || SECRET_IDENTIFIER_KEY_RE.test(key)) return;
           const matchesValue = LITERAL_SECRET_VALUE_RE.test(str);
           const matchesKey =
             SECRET_KEY_RE.test(key) &&
@@ -306,7 +313,7 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
     id: "ALC-STATE-004",
     title: "Stack handles secrets without StateEncryption configured",
     description:
-      "Stacks declaring secrets should configure Alchemy StateEncryption or a state password so state snapshots remain encrypted at rest.",
+      "Stacks declaring secrets should configure Alchemy StateEncryption, a state password, or an encrypted remote state store (such as Cloudflare.state()) so state snapshots remain encrypted at rest.",
     severity: "high",
     provider: "alchemy",
     compliance: {
@@ -324,9 +331,9 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
             severity: "high",
             provider: "alchemy",
             resourceId: stack.name,
-            message: `Stack "${stack.name}" references secrets but does not configure a StateEncryption layer or password.`,
+            message: `Stack "${stack.name}" references secrets but does not configure a StateEncryption layer, encrypted remote state store, or password.`,
             remediation:
-              "Provide Alchemy's `StateEncryption` layer (v2) or set `password` from a KMS/CI secret (v1) so state secrets are encrypted at rest.",
+              "Provide Alchemy's `StateEncryption` layer or an encrypted remote state store such as `Cloudflare.state()` (v2), or set `password` from a KMS/CI secret (v1) so state secrets are encrypted at rest.",
             docsUrl: ruleDocsUrl("ALC-STATE-004"),
             compliance: { soc2: ["CC6.1"], iso27001: ["A.8.24"], cwe: ["CWE-311"] },
             span: stack.source,
@@ -355,18 +362,8 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
         if (!res.isStateful) continue;
         if (!isProdContext(res, graph, config)) continue;
 
-        const removalPolicy = getStringProp(res.properties, "removalPolicy")?.toLowerCase();
-        const deletionProtection = getBoolProp(
-          res.properties,
-          "deletionProtection",
-          "deleteProtection",
-          "protect",
-        );
+        if (hasDeletionOrRetentionProtection(res)) continue;
         const forceDestroy = getBoolProp(res.properties, "forceDestroy");
-        const retain =
-          forceDestroy !== true &&
-          (removalPolicy === "retain" || deletionProtection === true);
-        if (retain) continue;
 
         findings.push({
           ruleId: "ALC-RES-001",
@@ -379,16 +376,17 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
               ? `Stateful resource "${res.id}" (${res.resourceType}) sets \`forceDestroy: true\`, permitting destructive teardown of non-empty data in production.`
               : `Stateful resource "${res.id}" (${res.resourceType}) has no deletion protection or RemovalPolicy.Retain configured.`,
           remediation:
-            'Add `removalPolicy: "retain"` (or `deletionProtection: true`) so refactors or teardown runs cannot silently destroy production data.',
+            res.alchemyVersion === "v2"
+              ? 'Pipe `.pipe(protect())` or `.pipe(retain())` from `alchemy/RemovalPolicy` so refactors or teardown runs cannot silently destroy production data.'
+              : 'Add `removalPolicy: "retain"` (or `deletionProtection: true`) so refactors or teardown runs cannot silently destroy production data.',
           docsUrl: ruleDocsUrl("ALC-RES-001"),
           compliance: { soc2: ["A1.2"], iso27001: ["A.8.13"], cwe: ["CWE-404"] },
           span: res.source,
-          fix: buildInsertPropertyFix(
+          fix: buildRemovalPolicyFix(
             res,
             graph,
             'Add removalPolicy: "retain"',
             'removalPolicy: "retain"',
-            true,
           ),
         });
       }
@@ -591,25 +589,45 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
     evaluate(graph) {
       const findings: Finding[] = [];
       for (const res of graph.resources) {
-        const image = getStringProp(res.properties, "image", "baseImage", "from");
-        if (!image) continue;
-        const isDigestPinned = /@sha256:[a-f0-9]{64}$/i.test(image);
-        const hasFloatingTag = image.endsWith(":latest") || !image.includes(":");
-        if (isDigestPinned || !hasFloatingTag) continue;
+        const images: Array<{ image: string; span?: Finding["span"] }> = [];
+        const directImage = getStringProp(res.properties, "image", "baseImage", "from");
+        if (directImage) {
+          images.push({ image: directImage, span: res.properties.image?.span ?? res.source });
+        }
+        // Inspect Cloud Run v2 `template.containers[].image`
+        const tpl = res.properties.template;
+        const containers =
+          tpl?.kind === "object" && tpl.properties?.containers?.kind === "array"
+            ? tpl.properties.containers.items ?? []
+            : [];
+        for (const c of containers) {
+          if (c.kind === "object" && c.properties) {
+            const img = getStringProp(c.properties, "image");
+            if (img) {
+              images.push({ image: img, span: c.properties.image?.span ?? res.source });
+            }
+          }
+        }
 
-        findings.push({
-          ruleId: "ALC-SUPPLY-001",
-          title: "Container resource uses unpinned or :latest image tag",
-          severity: "medium",
-          provider: "alchemy",
-          resourceId: res.id,
-          message: `Resource "${res.id}" references mutable container image "${image}".`,
-          remediation:
-            "Pin the image to an explicit version tag and immutable SHA-256 digest (e.g., `nginx:1.27@sha256:...`).",
-          docsUrl: ruleDocsUrl("ALC-SUPPLY-001"),
-          compliance: { soc2: ["CC7.1"], iso27001: ["A.8.8"], cwe: ["CWE-829"] },
-          span: res.properties.image?.span ?? res.source,
-        });
+        for (const { image, span } of images) {
+          const isDigestPinned = /@sha256:[a-f0-9]{64}$/i.test(image);
+          const hasFloatingTag = image.endsWith(":latest") || !image.includes(":");
+          if (isDigestPinned || !hasFloatingTag) continue;
+
+          findings.push({
+            ruleId: "ALC-SUPPLY-001",
+            title: "Container resource uses unpinned or :latest image tag",
+            severity: "medium",
+            provider: "alchemy",
+            resourceId: res.id,
+            message: `Resource "${res.id}" references mutable container image "${image}".`,
+            remediation:
+              "Pin the image to an explicit version tag and immutable SHA-256 digest (e.g., `nginx:1.27@sha256:...`).",
+            docsUrl: ruleDocsUrl("ALC-SUPPLY-001"),
+            compliance: { soc2: ["CC7.1"], iso27001: ["A.8.8"], cwe: ["CWE-829"] },
+            span,
+          });
+        }
       }
       return findings;
     },

@@ -9,6 +9,11 @@ import {
 import {
   applyAutofixes,
   evaluateRules,
+  loadConfig,
+  runFormalVerification,
+  synthesizeFormalModels,
+  type AuthenticatedEntrypointConfig,
+  type FormalVerifyMode,
   type PresetName,
 } from "@alchesec/core";
 import { ALL_RULES, getRuleById } from "@alchesec/rules";
@@ -93,6 +98,26 @@ export const MCP_TOOLS = [
       required: ["path"],
     },
   },
+  {
+    name: "verify_alchemy_stack",
+    description:
+      "Synthesize TLA-ts formal state-machine models (attack-path reachability, IAM privilege escalation, and deploy/rollback state-lock safety) from an Alchemy project or code snippet and run exhaustive model checking via optional `tla` peer.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Project directory path (either path or code is required)." },
+        code: { type: "string", description: "Inline TypeScript source of an Alchemy stack (alternative to path)." },
+        model: { type: "string", enum: ["attack-path", "iam-escalation", "lifecycle", "all"] },
+        stage: { type: "string", description: "Target stage (defaults to stack stage or prod)." },
+        authenticatedEntrypoints: {
+          type: "array",
+          items: { type: "string" },
+          description: "Public entrypoint resource IDs that enforce authentication in application code outside the IaC directory.",
+        },
+        includeTlaSource: { type: "boolean", description: "Include generated .tla.ts source code in the response." },
+      },
+    },
+  },
 ] as const;
 
 export function handleMcpRequest(req: JsonRpcRequest): JsonRpcResponse | null {
@@ -109,7 +134,7 @@ export function handleMcpRequest(req: JsonRpcRequest): JsonRpcResponse | null {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "alchesec", version: "0.1.0" },
+        serverInfo: { name: "alchesec", version: "0.3.3" },
       },
     };
   }
@@ -264,9 +289,140 @@ function executeTool(name: string, args: Record<string, unknown>): unknown {
       return res.summary.compliance;
     }
 
+    case "verify_alchemy_stack": {
+      const stage = typeof args.stage === "string" ? args.stage : undefined;
+      const graph =
+        typeof args.code === "string" && args.code.trim().length > 0
+          ? analyzeAlchemySnippet(args.code)
+          : (() => {
+              const g = analyzeAlchemyProject(String(args.path ?? "."), {
+                deep: true,
+                stage,
+              });
+              enrichGraphWithState(g);
+              return g;
+            })();
+      const mode = (args.model as FormalVerifyMode | undefined) ?? "all";
+      const authenticatedEntrypoints = Array.isArray(args.authenticatedEntrypoints)
+        ? (args.authenticatedEntrypoints.filter((v): v is string => typeof v === "string") as AuthenticatedEntrypointConfig[])
+        : undefined;
+      const models = synthesizeFormalModels(graph, {
+        mode,
+        stage,
+        authenticatedEntrypoints,
+      });
+      return {
+        synthesizedOnly: true,
+        models: models.map((m) => ({
+          kind: m.kind,
+          fileName: m.fileName,
+          stage: m.stage,
+          modeledResources: m.modeledResources.length,
+          invariants: Object.keys(m.invariants),
+          assumptions: m.assumptions,
+          ...(args.includeTlaSource ? { tlaTsSource: m.tlaTsSource } : {}),
+        })),
+      };
+    }
+
     default:
       throw new Error(`Unknown MCP tool: "${name}"`);
   }
+}
+
+export async function handleMcpRequestAsync(
+  req: JsonRpcRequest,
+): Promise<JsonRpcResponse | null> {
+  if (
+    req.method === "tools/call" &&
+    String(req.params?.name ?? "") === "verify_alchemy_stack"
+  ) {
+    const id = req.id ?? null;
+    const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
+    try {
+      const isCode = typeof args.code === "string" && args.code.trim().length > 0;
+      const projectPath = String(args.path ?? ".");
+      const fileConfig = isCode ? {} : await loadConfig(projectPath);
+      const stage =
+        typeof args.stage === "string" ? args.stage : fileConfig.stage;
+      const graph = isCode
+        ? analyzeAlchemySnippet(String(args.code))
+        : (() => {
+            const g = analyzeAlchemyProject(projectPath, {
+              deep: true,
+              stage,
+            });
+            enrichGraphWithState(g);
+            return g;
+          })();
+      const mode = (args.model as FormalVerifyMode | undefined) ?? "all";
+      const argAuth = Array.isArray(args.authenticatedEntrypoints)
+        ? args.authenticatedEntrypoints.filter(
+            (v): v is string => typeof v === "string",
+          )
+        : [];
+      const authenticatedEntrypoints: AuthenticatedEntrypointConfig[] | undefined =
+        [...(fileConfig.authenticatedEntrypoints ?? []), ...argAuth].length > 0
+          ? [...(fileConfig.authenticatedEntrypoints ?? []), ...argAuth]
+          : undefined;
+      const report = await runFormalVerification(graph, {
+        mode,
+        stage,
+        authenticatedEntrypoints,
+      });
+      const includeSource = Boolean(args.includeTlaSource);
+      const payload = {
+        tlaAvailable: report.tlaAvailable,
+        stage: report.stage,
+        allProved: report.allProved,
+        totalViolations: report.totalViolations,
+        totalDistinctStates: report.totalDistinctStates,
+        durationMs: report.durationMs,
+        models: report.models.map((m) => ({
+          kind: m.kind,
+          fileName: m.fileName,
+          status: m.status,
+          distinctStates: m.distinctStates,
+          depth: m.depth,
+          violatedInvariant: m.violatedInvariantName,
+          remediation: m.violatedInvariant?.remediation,
+          trace: m.trace.map((step) => ({
+            step: step.stepNumber,
+            action: step.action ?? "Initial",
+            summary: step.actionMeta?.summary,
+            filePath: step.actionMeta?.filePath,
+            line: step.actionMeta?.line,
+            state: step.state,
+          })),
+          assumptions: m.model.assumptions,
+          ...(includeSource ? { tlaTsSource: m.model.tlaTsSource } : {}),
+        })),
+      };
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+        },
+      };
+    } catch (err) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: err instanceof Error ? err.message : "Formal verification failed",
+            },
+          ],
+        },
+      };
+    }
+  }
+
+  return handleMcpRequest(req);
 }
 
 export async function startMcpStdioServer(): Promise<void> {
@@ -282,7 +438,7 @@ export async function startMcpStdioServer(): Promise<void> {
       if (line.length > 0) {
         try {
           const req = JSON.parse(line) as JsonRpcRequest;
-          const resp = handleMcpRequest(req);
+          const resp = await handleMcpRequestAsync(req);
           if (resp) {
             process.stdout.write(`${JSON.stringify(resp)}\n`);
           }

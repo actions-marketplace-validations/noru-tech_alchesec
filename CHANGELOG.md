@@ -2,6 +2,74 @@
 
 All notable changes to `alchesec` are documented in this file.
 
+## [0.3.3] - 2026-12-21
+
+### Fixed
+- **Cloudflare Access guard detection (#27):** Recognized Worker `access: { policies }` and `Cloudflare.Access.Application` as authentication guards in `ALC-PATH-001` and `alchesec verify`, while still flagging permissive (`everyone`, wildcard email domain, `bypass`) or empty policies in `CF-ACC-001` / `ALC-PATH-001`.
+- **D1 & Alchemy v2 deletion protection (#28):** Recognized `.pipe(protect())` and `.pipe(retain())` (excluding `false` arguments) on D1 databases and other stateful resources in `CF-D1-001` / `ALC-RES-001`, and updated Alchemy v2 autofix to emit `.pipe(protect())` with an `alchemy/RemovalPolicy` import instead of invalid `{ deletionProtection: true }`.
+- **Cloudflare encrypted remote state (#29):** Recognized `Cloudflare.state()` / `Cloudflare.StateStore()` (including aliased and named imports) as encrypted at rest in `ALC-STATE-004`.
+- **Dynamic prod `workers.dev` guards (`CF-WKR-001`):** Recognized `url: !isProd`, `url: stage !== "prod"`, `url: isProd ? false : true`, and `url: isDev` alongside conditional custom-domain spreads (`...(isProd ? { domains: [...] } : {})`) without false-positiving in production.
+
+## [0.3.2] - 2026-12-21
+
+### Added
+- **App-layer authentication declarations for `verify` & `scan`:**
+  - `authenticatedEntrypoints` option in `alchesec.config.ts` (`string | { resourceId, reason, stages? }`, supporting wildcards like `"Service*"`).
+  - Inline source annotations: `// alchesec-auth: <reason>` (line-adjacent) and `// alchesec-auth ServiceApi, ServiceApp: <reason>` (named targets, including cross-file and data-driven `Effect.forEach` loops).
+  - CLI `--authenticated <id1,id2>` flag (repeatable) and MCP `verify_alchemy_stack` `authenticatedEntrypoints` parameter + `model: "iam-escalation"` enum + `alchesec.config.ts` loading.
+  - All declared app-layer auth assumptions are printed transparently in `alchesec verify` (`pretty`, `markdown`, and `json`) output for auditability.
+- **Defense-in-depth formal modeling:**
+  - `attack-path` prioritizes unauthenticated public entrypoints and their directly bound runtime identities so declaring auth on some services never drops genuinely unguarded sibling services (e.g. a public scanner) from the 12-resource budget.
+  - `iam-escalation` models defense-in-depth post-auth workload compromise (`compromiseAuthenticatedWorkload_*`), ensuring `noDeployIdentityTakeover` continues to catch runtime-to-deploy privilege escalation even when public services enforce app-layer auth.
+
+## [0.3.1] - 2026-12-21
+
+### Added
+- 3 new GCP production rules (75 → 78 total): `GCP-AR-001` (Artifact Registry public access & removal protection), `GCP-SM-001` (Secret Manager removal protection & unencrypted secret payloads), and `GCP-IAP-001` (admin backend IAP + `invokerIamDisabled: false` + `gcp-sa-iap` invoker verification).
+- Enhanced `GCP-NET-004` to flag Cloud NAT routers sharing one NAT gateway/IP between untrusted/sandbox and core/DMZ subnets.
+- Dedicated `iam-escalation` (`alchemy-iam-escalation.tla.ts`) model in `alchesec verify` (`--model iam-escalation`, also included in `all`) so `noDeployIdentityTakeover` is proved/disproved with its full multi-hop trace independently of `noUnauthenticatedDataCompromise`.
+- Stage-aware extraction (`--stage <stage>`): binds `settings` from project `STAGES` config maps and evaluates stage-conditional `connectorProjectId` IAM filtering.
+
+### Fixed
+- Never defer exported module builders (e.g., short `export const registry = (settings, accounts) => ...`) in `deferredHelperNodes`.
+- Fixed out-of-stack state bucket IAM bindings (`StateBucketObjectAdminInfraPlan`) falsely attaching to declared buckets in `gcp-graph.ts`.
+- Expanded array-filtering helper loops (e.g. `declaredSecretIds(settings)` wrapping `SECRET_IDS.filter(...)`) and `Array.includes(...)` conditionals inside loops, and exempted secret-container identifier keys (`secretId`, `secretName`, `secretRef`) from `ALC-SEC-001`.
+- Made `noUnauthenticatedDataCompromise` TLA-ts remediation wording cloud-agnostic (Workers / Cloud Run / Lambda).
+
+## [0.3.0] - 2026-12-21
+
+### Added
+- **25 new production GCP rules (50 → 75 total rules):**
+  - Cloud Run (`GCP-RUN-001`..`005`): `*.run.app` WAF bypass (`INGRESS_TRAFFIC_ALL` / missing `defaultUriDisabled`), Direct VPC Egress (`ALL_TRAFFIC`), Gen2/scaling/resource bounds, plaintext container env secrets, and shared runtime Service Account workload-isolation auditing.
+  - IAM & Workload Identity Federation (`GCP-IAM-003`..`006`, `GCP-WIF-001`..`002`): dangerous project-wide runtime roles, multi-hop transitive SA-to-deploy takeover detection, custom reader role auditing, static SA key detection, WIF `attributeCondition`, and broad repository WIF principalSet scoping.
+  - Edge / TLS / WAF / CDN (`GCP-LB-001`..`003`, `GCP-WAF-001`..`002`, `GCP-CDN-001`): SSL policy (`TLS_1_2` + `RESTRICTED`), HTTP→HTTPS redirect, TLS 0-RTT replay protection, Cloud Armor WAF attachment/logging, preview-mode / throttle-shadowing / RE2 capturing group checks, and CDN security response headers.
+  - VPC / NAT / SQL / Storage / Scheduler (`GCP-NET-001`..`004`, `GCP-SQL-002`..`003`, `GCP-GCS-003`, `GCP-SCHED-001`).
+- **Full `@alchemy.run/gcp` v2 resource catalog & GCP resource/SA-impersonation graph** (`packages/analyzer-ast/src/catalog.ts`, `gcp-graph.ts`), including `Run.Service`/`Job`, `IAM.*`, `SQL.*`, `SecretManager.*`, `ArtifactRegistry.*`, `Compute.*`, `CertificateManager.*`, `CloudScheduler.Job`, and companion custom providers (`BucketSettings`, `SqlInstanceSettings`, `ServerlessBackendService`, `ProjectAuditConfigs`, `CustomRole`, `SqlJob`).
+- **General AST extractor upgrades:** object & array spread resolution (`...POSTGRES`, `...BUCKET_BASE`, conditional spreads, `as const` unwrapping), data-driven `Effect.forEach` / `for..of` expansion with static `if` guards, `RemovalPolicy.protect()` / helper combinator / stack-level removal policy tracking, and upward monorepo `.git`/`.gitignore` resolution.
+- **TLA-ts formal takeover invariant (`noDeployIdentityTakeover`)** in `alchesec verify` to detect multi-hop `Public Service -> Runtime SA -> Intermediate SA -> Deploy SA` paths.
+
+### Fixed
+- Eliminated false positives on modern `@alchemy.run/gcp` v2 stacks across `GCP-SQL-001` (`ipConfiguration.ipv4Enabled: false` + `sslMode: "ENCRYPTED_ONLY"`), `ALC-RES-001` (`deletionProtectionEnabled`, `RemovalPolicy.protect()`), `GCP-GCS-001`/`002` (CDN buckets, ephemeral `deleteAfterDays`, soft-delete), `GCP-IAM-001` (CDN `legacyObjectReader`), `GCP-FN-001`/`002` (`Run.Service`, `invokerIamDisabled`, `template.serviceAccount`), `GCP-LOG-001` (`ProjectAuditConfigs`), `ALC-SEC-001` (public `*_ACCESS_KEY_ID` `AKIA*` identifiers), named remote `state({ bucketName })`, and non-imported local `function alchemy(...)` helpers.
+
+## [0.2.1] - 2026-12-21
+
+### Fixed
+- Eliminated false positives in `alchesec verify` (`attack-path`) on stateless public-site stacks (stacks with zero stateful stores, zero secrets, and zero unguarded internal lateral edges) by emitting `noProtectedAssetExposure`.
+- Eliminated $2^n$ state-space blowup on multi-worker stateless stacks (reducing 4,096 explored states to 1 state).
+- Synced terminal pretty-reporter banner version and normalized `packages/cli/package.json` metadata (`bin`, `repository.url`) for clean npm publishing.
+
+## [0.2.0] - 2026-12-21
+
+### Added
+- `alchesec verify`: Opt-in formal model checking powered by [TLA-ts](https://tla-ts.com) (`tla` optional peer dependency) that compiles any Alchemy `InfraGraph` into self-contained `.tla.ts` state machines for multi-hop attack-path reachability (`alchemy-attack-path.tla.ts`) and concurrent deploy/rollback state-lock safety (`alchemy-lifecycle.tla.ts`).
+- `--emit-tla [dir|-]` and `--no-exec` flags to synthesize `.tla.ts` specs with zero additional dependencies, plus `--model attack-path|lifecycle|all` and `pretty`/`json`/`markdown` reporting with counterexample traces mapped back to Alchemy resources, file/line spans, and SOC 2 / ISO 27001 / CWE controls.
+- MCP tool `verify_alchemy_stack` (via `handleMcpRequestAsync` in the stdio MCP server).
+- Internal formal TLA-ts specs in `specs/autofix-engine.tla.ts` (315 distinct states) and `specs/policy-and-suppression.tla.ts` (80 distinct states), verified in CI via `bun run verify:specs`.
+
+### Changed
+- Redesigned `docs/assets/social-card.svg` (`social-card.png`), `docs/assets/demo.svg`, and the live browser playground (`apps/playground/`) in a restrained Linear/Apple obsidian monochrome aesthetic.
+- Synced CLI, MCP, SARIF 2.1.0, JSON, and Noru evidence tool versions to `0.2.0`.
+
 ## [0.1.5] - 2026-12-20
 
 ### Added

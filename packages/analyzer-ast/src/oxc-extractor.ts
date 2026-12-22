@@ -2,14 +2,31 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import type { AlchemyGraph } from "@alchesec/core";
 import { parseSync } from "oxc-parser";
-import { createEmptyGraphRaw, extractFileToGraphWithParser } from "./ast-core.ts";
+import {
+  applyNamedAuthAnnotationsToGraph,
+  collectProjectContextFromFile,
+  createEmptyGraphRaw,
+  createProjectExtractionContext,
+  extractFileToGraphWithParser,
+  postProcessAlchemyGraph,
+  type ProjectExtractionContext,
+} from "./ast-core.ts";
 
 export function extractFileToGraph(
   filePath: string,
   source: string,
   graph: AlchemyGraph,
+  projectCtx?: ProjectExtractionContext,
+  stage?: string,
 ): void {
-  extractFileToGraphWithParser(filePath, source, graph, (fp, src) => parseSync(fp, src));
+  extractFileToGraphWithParser(
+    filePath,
+    source,
+    graph,
+    (fp, src) => parseSync(fp, src),
+    projectCtx,
+    stage,
+  );
 }
 
 const SKIP_DIRS = new Set([
@@ -85,22 +102,41 @@ export function createEmptyGraph(rootDir: string): AlchemyGraph {
   return createEmptyGraphRaw(resolve(rootDir));
 }
 
-export function analyzeDirectoryFast(rootDir: string): AlchemyGraph {
+export function analyzeDirectoryFast(
+  rootDir: string,
+  options: { stage?: string } = {},
+): AlchemyGraph {
   const graph = createEmptyGraph(rootDir);
   const files = discoverTypeScriptFiles(rootDir);
+  const projectCtx = createProjectExtractionContext();
+  const parseFn = (fp: string, src: string) => parseSync(fp, src);
 
+  const relevantFiles: Array<{ filePath: string; content: string }> = [];
+
+  // Pass 1: collect cross-file constants, stage configs & RemovalPolicy combinators across the project
   for (const filePath of files) {
     const content = readFileSync(filePath, "utf8");
     const looksRelevant =
-      /alchemy|@alchemy\.run|Cloudflare|AWS\.|GCP\.|R2Bucket|D1Database|KVNamespace|Worker\(/i.test(
+      /alchemy|@alchemy\.run|Cloudflare|AWS\.|GCP\.|R2Bucket|D1Database|KVNamespace|Worker\(|RemovalPolicy|BucketSettings|SqlInstanceSettings|ServerlessBackendService|ProjectAuditConfigs|CustomRole|SqlJob/i.test(
         content,
       );
+    if (looksRelevant || files.length <= 80) {
+      collectProjectContextFromFile(filePath, content, projectCtx, parseFn);
+    }
     if (!looksRelevant && files.length > 1) continue;
+    relevantFiles.push({ filePath, content });
+  }
 
+  // Pass 2: extract resources, spreads, data-driven loops, and stacks with shared context
+  for (const { filePath, content } of relevantFiles) {
     graph.filesScanned.push(filePath);
     graph.fileContents[filePath] = content;
-    extractFileToGraph(filePath, content, graph);
+    extractFileToGraph(filePath, content, graph, projectCtx, options.stage);
   }
+
+  // Pass 3: apply cross-file named `// alchesec-auth <id>: <reason>` annotations, merge companion settings, and build GCP resource/SA graph
+  applyNamedAuthAnnotationsToGraph(graph, projectCtx.namedAuthAnnotations);
+  postProcessAlchemyGraph(graph);
 
   return graph;
 }

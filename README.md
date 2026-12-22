@@ -4,7 +4,7 @@
 [![CI](https://github.com/noru-tech/alchesec/actions/workflows/ci.yml/badge.svg)](https://github.com/noru-tech/alchesec/actions/workflows/ci.yml)
 [![Playground](https://img.shields.io/badge/Playground-Try%20Live-a855f7.svg)](https://noru-tech.github.io/alchesec/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/noru-tech/alchesec/blob/main/LICENSE)
-[![Rules](https://img.shields.io/badge/rules-50%20checks-8957e5.svg)](https://github.com/noru-tech/alchesec/blob/main/docs/rules/README.md)
+[![Rules](https://img.shields.io/badge/rules-78%20checks-8957e5.svg)](https://github.com/noru-tech/alchesec/blob/main/docs/rules/README.md)
 [![MCP Ready](https://img.shields.io/badge/MCP-built--in-2ea043.svg)](#mcp-server-for-ai-coding-agents)
 
 **The open-source security scanner, blast-radius analyzer, Effect policy guardrail, and MCP server for [Alchemy](https://alchemy.run) TypeScript IaC stacks.**
@@ -26,10 +26,11 @@
   - **Public-to-Data Attack Paths ([`ALC-PATH-001`](./docs/rules/alc-path-001.md)):** Traces unauthenticated Workers, Lambda Function URLs, and Cloud Functions wired directly to D1, R2, DynamoDB, or Firestore without auth/Access guards.
   - **Secrets & `.alchemy/state/` Hygiene ([`ALC-SEC-*`](./docs/rules/alc-sec-001.md), [`ALC-STATE-*`](./docs/rules/alc-state-001.md)):** Detects hardcoded literals, unredacted `process.env.*` secrets, missing `.gitignore` entries for `.alchemy/`, and plaintext secrets leaking outside Alchemy's `{"@secret": ...}` ciphertext envelope.
   - **Blast-Radius & PR Diff Analysis (`alchesec diff` / `analyze-plan`):** Flags destructive deletes/replaces on stateful databases/buckets and PR privilege escalations.
-- **[50 Built-in Rules Across 4 Packs](./docs/rules/README.md):**
-  - **Alchemy Core (16)** · **Cloudflare (12)** · **AWS (12)** · **GCP (10)**
+- **[78 Built-in Rules Across 4 Packs](./docs/rules/README.md):**
+  - **Alchemy Core (16)** · **Cloudflare (12)** · **AWS (12)** · **GCP (38)**
   - Every rule maps to **SOC 2 (TSC)**, **ISO/IEC 27001:2022 (Annex A)**, and **CWE**.
-- **Safe AST Autofixing (`--fix`):** Byte-span edits via `oxc-parser`, syntax-verified before writing.
+- **Safe AST Autofixing (`--fix`):** Byte-span edits via `oxc-parser`, syntax-verified before writing (autofix rollback & suppression invariants formally verified with [TLA-ts](./specs/autofix-engine.tla.ts)).
+- **Formal Model Checking (`alchesec verify` via [TLA-ts](https://tla-ts.com)):** Compiles your Alchemy `InfraGraph` into `.tla.ts` state machines to exhaustively verify multi-hop attack-path reachability and concurrent deploy/rollback safety — emitting minimal counterexample traces when invariants fail.
 - **Effect Deploy-Time Guardrails (`alchesec/policy`):** Block insecure stacks in TypeScript before `alchemy deploy` touches any cloud API.
 - **Built-in MCP Server (`alchesec mcp`):** Let Claude Code, Cursor, Codex, and Antigravity harden `alchemy.run.ts` while writing code.
 - **Zero Lock-In, 100% MIT:** Runs on **Bun and Node.js 20+**, zero telemetry, zero cloud credentials required for static/state scans, native **SARIF 2.1.0** for GitHub Code Scanning, and optional `--format noru` compliance evidence export.
@@ -56,6 +57,10 @@ bunx alchesec scan . --fix
 # Check blast-radius & privilege escalation against main
 bunx alchesec diff --base origin/main
 
+# Formally verify multi-hop attack paths & deploy/rollback safety with TLA-ts (optional peer `tla`)
+bunx alchesec verify . --emit-tla ./tla-models --no-exec
+bun add -d tla && bunx alchesec verify .
+
 # Pipe `alchemy plan` output for destructive change detection
 alchemy plan | bunx alchesec analyze-plan
 ```
@@ -69,8 +74,9 @@ alchemy plan | bunx alchesec analyze-plan
 | Alchemy v2 (Effect-TS) & v1 TypeScript AST | **Yes** | No | No |
 | Code-to-Infra Binding Privilege Audit (`ReadWrite` -> `ReadOnly`) | **Yes** | No | No |
 | `.alchemy/state/*.json` Secret & Encryption Hygiene | **Yes** | No | No |
-| Cloudflare + AWS + GCP + Alchemy Core Rules | **Yes ([50 rules](./docs/rules/README.md))** | HCL/TF only | HCL/CFN/K8s |
+| Cloudflare + AWS + GCP + Alchemy Core Rules | **Yes ([78 rules](./docs/rules/README.md))** | HCL/TF only | HCL/CFN/K8s |
 | Deploy-Time TypeScript / Effect Policy Guardrails | **Yes (`alchesec/policy`)** | No | No |
+| Formal TLA+ Attack-Path & Rollback Verification | **Yes (`alchesec verify`)** | No | No |
 | Built-in MCP Server for AI Coding Agents | **Yes (`alchesec mcp`)** | No | No |
 | SARIF 2.1.0 + SOC 2 / ISO 27001 Control Mapping | **Yes** | Partial | Yes |
 
@@ -118,7 +124,7 @@ Prevent AI coding assistants from introducing public buckets, plaintext secrets,
 }
 ```
 
-Tools exposed: `scan_alchemy_project`, `analyze_alchemy_snippet`, `explain_rule`, `suggest_hardening_fix`, and `check_compliance_posture`.
+Tools exposed: `scan_alchemy_project`, `analyze_alchemy_snippet`, `verify_alchemy_stack`, `explain_rule`, `suggest_hardening_fix`, and `check_compliance_posture`.
 
 ---
 
@@ -151,7 +157,7 @@ Alchesec.guard(stackManifest, {
 
 ---
 
-## Inline Suppressions (Auditor-Friendly)
+## Inline Suppressions & App-Layer Auth Declarations (Auditor-Friendly)
 
 Suppress an intentional exception with a mandatory audit rationale:
 
@@ -162,11 +168,26 @@ export const BrandAssets = Cloudflare.R2.Bucket("BrandAssets", {
 });
 ```
 
+When a public entrypoint enforces authentication in application code outside the IaC directory (e.g. Clerk, Auth0, JWT/session middleware, or API keys), declare it with an audit reason via an inline comment (`// alchesec-auth: <reason>` or `// alchesec-auth ServiceApi, ServiceApp: <reason>`), `--authenticated ServiceApi,ServiceApp`, or `alchesec.config.ts`:
+
+```ts
+import { defineConfig } from "@alchesec/core";
+
+export default defineConfig({
+  authenticatedEntrypoints: [
+    { resourceId: "ServiceApi", reason: "Clerk JWT + API key auth in apps/api" },
+    { resourceId: "ServiceApp", reason: "Clerk session middleware in apps/app" },
+  ],
+});
+```
+
+Declared entrypoints are surfaced in `alchesec verify` assumptions, unguarded sibling services remain checked by `attack-path`, and `iam-escalation` retains defense-in-depth post-auth workload compromise verification.
+
 ---
 
 ## Rule Catalog & Compliance Matrices
 
-Browse all 50 rules, SOC 2 Trust Services Criteria mappings, and ISO/IEC 27001:2022 Annex A coverage in **[docs/rules/README.md](./docs/rules/README.md)**, or inspect any rule from your terminal:
+Browse all 78 rules, SOC 2 Trust Services Criteria mappings, and ISO/IEC 27001:2022 Annex A coverage in **[docs/rules/README.md](./docs/rules/README.md)**, or inspect any rule from your terminal:
 
 ```bash
 bunx alchesec rules
