@@ -2,7 +2,7 @@
 
 All notable changes to `alchesec` are documented in this file.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-22
 
 ### Fixed
 - **`--fail-on` no longer fails open:** severities are matched case-insensitively, `--fail-on=<severity>` is supported, and an unrecognized or missing severity (CLI flag, config `failOn` / rule `severity`, or `Alchesec.guard`) is an error (CLI exit code 2) instead of silently passing the gate.
