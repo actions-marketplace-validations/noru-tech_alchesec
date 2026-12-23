@@ -18,6 +18,33 @@ export const SEVERITY_ORDER: Record<Severity, number> = {
   info: 1,
 };
 
+/** Input the user must correct. The CLI reports it without a stack trace and exits 2. */
+export class InvalidInputError extends Error {
+  override name = "InvalidInputError";
+}
+
+export class InvalidSeverityError extends Error {
+  constructor(value: unknown, source: string) {
+    super(
+      `Invalid ${source} severity ${JSON.stringify(value) ?? "(missing)"}. Expected one of: ${Object.keys(SEVERITY_ORDER).join(", ")}.`,
+    );
+    this.name = "InvalidSeverityError";
+  }
+}
+
+/**
+ * Normalizes a user-supplied severity (case-insensitive) or throws.
+ * An unrecognized severity must never reach a threshold comparison: it has no
+ * rank, so every comparison is false and the gate silently passes.
+ */
+export function parseSeverity(value: unknown, source: string): Severity {
+  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!Object.hasOwn(SEVERITY_ORDER, normalized)) {
+    throw new InvalidSeverityError(value, source);
+  }
+  return normalized as Severity;
+}
+
 export interface SourceSpan {
   filePath: string;
   startOffset: number;
@@ -129,6 +156,11 @@ export interface StateHygieneContext {
     provider: CloudProvider;
     isStateful: boolean;
     stateFile: string;
+    /** Namespace path + logical ID (Alchemy v2), e.g. "Media/Uploads" */
+    fqn?: string;
+    /** Stage directory the row was stored under (Alchemy v2) */
+    stage?: string;
+    removalPolicy?: string;
   }>;
 }
 
@@ -140,6 +172,8 @@ export interface PlanResourceChange {
   provider: CloudProvider;
   action: PlanAction;
   isStateful: boolean;
+  /** The plan names the resource but its type could not be determined from source or state. */
+  typeUnresolved?: boolean;
   details?: string;
 }
 
@@ -159,13 +193,24 @@ export interface PlanDiffSummary {
   blastRadius: "low" | "medium" | "high" | "critical";
 }
 
+/** A resource in source whose type alchesec does not know, so no rule looked at it. */
+export interface UncoveredResource {
+  id?: string;
+  /** As called, with the canonical provider name: `AWS.EC2.Vpc`. */
+  type: string;
+  source?: SourceSpan;
+}
+
 export interface AlchemyGraph {
   rootDir: string;
   detectedVersion: AlchemyVersion;
   filesScanned: string[];
   fileContents: Record<string, string>;
+  /** Files left out by the `include` / `exclude` config. */
+  filesExcluded?: string[];
   stacks: StackNode[];
   resources: ResourceNode[];
+  uncoveredResources?: UncoveredResource[];
   bindings: BindingEdge[];
   stateContext: StateHygieneContext;
   planDiff?: PlanDiffSummary;

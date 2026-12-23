@@ -2,6 +2,34 @@
 
 All notable changes to `alchesec` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Coverage notice:** scans now say how many resources were not checked because alchesec has no rules for their type, and which types they are. Shown in the pretty and markdown reports, and included in JSON, Noru evidence, and MCP output. It does not affect the exit code.
+
+### Fixed
+- **`--fix` for `ALC-IAM-001`** wrote binding names that do not exist (`ReadOnlyBucket`). It now narrows both the binding and its layer to `ReadBucket` / `ReadBucketBinding`, and leaves files with several such bindings to you.
+- **`--fix` for `ALC-RES-001` and `CF-D1-001` on Alchemy v1** wrote unsupported props. It now sets `delete: false`, which the rules also accept as protection.
+- **`--fix --unsafe-fixes` for `ALC-SEC-002`** writes `Config.Redacted(...)` with its import on Alchemy v2 (it wrote `Config.redacted`, which Effect 4 does not have). On v1 it only edits `bindings`, because `env` does not accept secrets.
+- **`--fix` with several fixes that each add an import** no longer discards every fix in the file.
+- **`Alchesec.guard` on Alchemy v2 stacks:** accepts a resolved stack (`yield* Stack`), whose `resources` is a record; previously it crashed. Resource types, removal policies, `Redacted` props, and values unknown until deployment are understood, and the stage defaults to the stack's own. Passing something without `resources` is an error instead of a pass.
+- **`include` / `exclude` config** now take effect (they were ignored) in `scan`, `diff`, `analyze-plan`, and `verify`. Patterns that leave nothing to scan exit with code 2.
+- **`diff --base`** works when the target is a subfolder of the repository; previously every resource looked new. Base files are now analyzed one by one instead of as one merged file, and a bad git ref exits with code 2.
+- **`CF-WKR-001`** recognizes the Alchemy v2 `domain` prop and `workersDev: { enabled }`.
+
+## [0.4.0] - 2026-12-22
+
+### Fixed
+- **`--fail-on` no longer fails open:** severities are matched case-insensitively, `--fail-on=<severity>` is supported, and an unrecognized or missing severity (CLI flag, config `failOn` / rule `severity`, or `Alchesec.guard`) is an error (CLI exit code 2) instead of silently passing the gate.
+- **`alchesec init`:** the generated config no longer imports the unpublished `@alchesec/core` package. Existing configs that import `defineConfig` from it now load, as do `.ts` configs on Node.js 20.
+- **`--fix` output on current Alchemy v2:** Worker, S3, DynamoDB, Lambda, and Firestore fixes now emit the props `@alchemy.run/*` accepts (e.g. `compatibility: { date }`, `versioning: "Enabled"`, `encryption: { sseAlgorithm }`), and the matching rules recognize those props. On Alchemy v2, `GCP-GCS-001` only fixes `uniformBucketLevelAccess`, because the bucket has no `publicAccessPrevention` prop.
+- **`--fix` edits:** existing properties are updated or merged instead of duplicated, and config passed as a variable is left alone instead of gaining extra call arguments.
+- **`analyze-plan` on Alchemy v2:** parses real `alchemy plan` output (`[Db] delete`, with timestamps, colors, `--detailed`, bindings, and namespaces) and looks up resource types in source and state. Previously no change was recognized, so destructive plans passed. Deletions of resources with no known type are reported as medium.
+- **`analyze-plan` no longer fails open:** input that is not a plan, or that announces more deletes or replaces than could be read, exits with code 2.
+- **Alchemy v2 state files:** reads `resourceType` / `logicalId`, so a removed database is critical instead of medium; reports plaintext `{"__redacted__": ...}` secrets (`ALC-STATE-002`); reads files sealed by `StateEncryption`; and ignores action rows, stack outputs, and other `.alchemy/` JSON when comparing resources.
+- **State vs. source diff:** honors `--stage`, `retain` / `protect` removal policies, and IDs still present in source, so uncataloged resource types are not reported as deleted.
+- **`diff` and `analyze-plan` load `alchesec.config.ts`**, including `ignore`, `failOn`, and `preset`.
+
 ## [0.3.3] - 2026-12-21
 
 ### Fixed

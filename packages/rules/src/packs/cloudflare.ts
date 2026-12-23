@@ -5,7 +5,7 @@ import {
   type SecurityRule,
 } from "@alchesec/core/rule";
 import {
-  buildInsertPropertyFix,
+  buildSetPropertiesFix,
   buildRemovalPolicyFix,
   getBoolProp,
   getObjectProp,
@@ -46,10 +46,19 @@ export const CLOUDFLARE_RULES: SecurityRule[] = [
         if (res.resourceType !== "cloudflare:worker") continue;
         if (!isProdContext(res, graph, config)) continue;
 
-        const hasCustomDomain = Boolean(res.properties.domains || res.properties.routes || res.properties.customDomains);
-        const workersDevProp =
+        const hasCustomDomain = ["domain", "domains", "routes", "customDomains"].some((key) => {
+          const prop = res.properties[key];
+          // Alchemy v2 detaches every custom domain on `domain: null`.
+          return prop && !(prop.kind === "literal" && prop.value == null);
+        });
+        const workersDevConfig =
           res.properties.url ?? res.properties.workersDev ?? res.properties.workers_dev;
-        const workersDev = getBoolProp(res.properties, "url", "workersDev", "workers_dev");
+        // Alchemy v2 also accepts `workersDev: { enabled }`.
+        const workersDevProp = workersDevConfig?.properties?.enabled ?? workersDevConfig;
+        const workersDev =
+          workersDevProp?.kind === "literal" && typeof workersDevProp.value === "boolean"
+            ? workersDevProp.value
+            : undefined;
         if (workersDev === false) continue;
         if (
           workersDevProp &&
@@ -67,11 +76,18 @@ export const CLOUDFLARE_RULES: SecurityRule[] = [
           provider: "cloudflare",
           resourceId: res.id,
           message: `Worker "${res.id}" leaves the public *.workers.dev route enabled in production, bypassing zone-level WAF/Access policies.`,
-          remediation: "Set `url: false` (or `workersDev: false`) on production Workers fronted by custom domains.",
+          remediation: "Set `workersDev: false` (Alchemy v1: `url: false`) on production Workers fronted by custom domains.",
           docsUrl: ruleDocsUrl("CF-WKR-001"),
           compliance: { soc2: ["CC6.6"], iso27001: ["A.8.20"], cwe: ["CWE-284"] },
           span: res.source,
-          fix: buildInsertPropertyFix(res, graph, "Disable workers.dev subdomain (url: false)", "url: false", true),
+          fix: buildSetPropertiesFix(
+            res,
+            graph,
+            "Disable workers.dev subdomain",
+            res.alchemyVersion === "v2"
+              ? { workersDev: workersDevConfig?.kind === "object" ? { enabled: "false" } : "false" }
+              : { url: "false" },
+          ),
         });
       }
       return findings;
@@ -103,16 +119,17 @@ export const CLOUDFLARE_RULES: SecurityRule[] = [
           provider: "cloudflare",
           resourceId: res.id,
           message: `Worker "${res.id}" does not pin a \`compatibilityDate\`.`,
-          remediation: 'Pin an explicit `compatibilityDate` (e.g., `"2025-10-01"`) to guarantee deterministic Workers runtime security behavior.',
+          remediation: 'Pin an explicit `compatibility: { date: "2025-10-01" }` (Alchemy v1: `compatibilityDate`) to guarantee deterministic Workers runtime security behavior.',
           docsUrl: ruleDocsUrl("CF-WKR-002"),
           compliance: { soc2: ["CC7.1"], iso27001: ["A.8.8"], cwe: ["CWE-1188"] },
           span: res.source,
-          fix: buildInsertPropertyFix(
+          fix: buildSetPropertiesFix(
             res,
             graph,
-            'Pin compatibilityDate: "2025-10-01"',
-            'compatibilityDate: "2025-10-01"',
-            true,
+            'Pin compatibility date "2025-10-01"',
+            res.alchemyVersion === "v2"
+              ? { compatibility: { date: '"2025-10-01"' } }
+              : { compatibilityDate: '"2025-10-01"' },
           ),
         });
       }
@@ -279,16 +296,11 @@ export const CLOUDFLARE_RULES: SecurityRule[] = [
           remediation:
             res.alchemyVersion === "v2"
               ? 'Pipe `.pipe(protect())` or `.pipe(retain())` from `alchemy/RemovalPolicy` and ensure Time Travel / scheduled exports are enabled.'
-              : 'Set `deletionProtection: true` (and/or `removalPolicy: "retain"`) and ensure Time Travel / scheduled exports are enabled.',
+              : 'Set `delete: false` on the database and ensure Time Travel / scheduled exports are enabled.',
           docsUrl: ruleDocsUrl("CF-D1-001"),
           compliance: { soc2: ["A1.2"], iso27001: ["A.8.13"], cwe: ["CWE-404"] },
           span: res.source,
-          fix: buildRemovalPolicyFix(
-            res,
-            graph,
-            "Enable deletionProtection: true",
-            "deletionProtection: true",
-          ),
+          fix: buildRemovalPolicyFix(res, graph),
         });
       }
       return findings;
@@ -513,13 +525,9 @@ export const CLOUDFLARE_RULES: SecurityRule[] = [
           docsUrl: ruleDocsUrl("CF-LOG-001"),
           compliance: { soc2: ["CC7.2"], iso27001: ["A.8.15"], cwe: ["CWE-778"] },
           span: res.source,
-          fix: buildInsertPropertyFix(
-            res,
-            graph,
-            "Enable observability logging",
-            "observability: { enabled: true }",
-            true,
-          ),
+          fix: buildSetPropertiesFix(res, graph, "Enable observability logging", {
+            observability: { enabled: "true" },
+          }),
         });
       }
       return findings;

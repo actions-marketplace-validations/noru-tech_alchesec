@@ -1,14 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import {
   analyzeAlchemyProject,
-  analyzeAlchemySnippet,
+  analyzeSources,
+  isDiscoverableSourcePath,
 } from "@alchesec/analyzer-ast";
 import {
   compareGraphs,
   computeStateVsAstDiff,
   enrichGraphWithState,
+  InvalidPlanError,
   parseAlchemyPlanOutput,
 } from "@alchesec/analyzer-state";
 import {
@@ -16,8 +18,12 @@ import {
   evaluateRules,
   formatFormalVerificationMarkdown,
   formatFormalVerificationPretty,
+  InvalidInputError,
+  InvalidSeverityError,
   loadConfig,
+  parseSeverity,
   runFormalVerification,
+  type AlchesecConfig,
   type AuthenticatedEntrypointConfig,
   type FormalVerifyMode,
   type PresetName,
@@ -115,7 +121,9 @@ export function parseCliArgs(argv: string[]): CliOptions {
     } else if (arg === "--format" || arg === "-f") {
       opts.format = (argv[++i] ?? "pretty") as OutputFormat;
     } else if (arg === "--fail-on") {
-      opts.failOn = argv[++i] as Severity;
+      opts.failOn = parseSeverity(argv[++i], "--fail-on");
+    } else if (arg.startsWith("--fail-on=")) {
+      opts.failOn = parseSeverity(arg.slice("--fail-on=".length), "--fail-on");
     } else if (arg === "--preset") {
       opts.preset = argv[++i] as PresetName;
     } else if (arg === "--stage") {
@@ -201,11 +209,9 @@ function mergeAuthenticatedEntrypoints(
   return merged.length > 0 ? merged : undefined;
 }
 
-export async function runScan(opts: CliOptions): Promise<{ exitCode: number; result: ScanResult }> {
-  const started = performance.now();
-  const rootDir = resolve(opts.target || ".");
+async function loadMergedConfig(opts: CliOptions, rootDir: string): Promise<AlchesecConfig> {
   const fileConfig = await loadConfig(rootDir);
-  const mergedConfig = {
+  return {
     ...fileConfig,
     deep: opts.deep || fileConfig.deep,
     failOn: opts.failOn ?? fileConfig.failOn,
@@ -216,14 +222,17 @@ export async function runScan(opts: CliOptions): Promise<{ exitCode: number; res
       opts.authenticated,
     ),
   };
+}
 
-  const graph = analyzeAlchemyProject(rootDir, {
-    deep: mergedConfig.deep,
-    stage: mergedConfig.stage,
-  });
+export async function runScan(opts: CliOptions): Promise<{ exitCode: number; result: ScanResult }> {
+  const started = performance.now();
+  const rootDir = resolve(opts.target || ".");
+  const mergedConfig = await loadMergedConfig(opts, rootDir);
+
+  const graph = analyzeAlchemyProject(rootDir, mergedConfig);
   enrichGraphWithState(graph);
   if (graph.stateContext.stateResources.length > 0) {
-    graph.planDiff = computeStateVsAstDiff(graph);
+    graph.planDiff = computeStateVsAstDiff(graph, { stage: mergedConfig.stage });
   }
 
   const result = evaluateRules(graph, ALL_RULES, mergedConfig, started);
@@ -252,39 +261,63 @@ async function readAllStdin(): Promise<string> {
   return out;
 }
 
-function loadGitRefGraph(rootDir: string, baseRef: string) {
-  const listProc = spawnSync("git", ["ls-tree", "-r", "--name-only", baseRef], {
-    cwd: rootDir,
-    encoding: "utf8",
-  });
-  if (listProc.status !== 0) {
-    throw new Error(`Unable to read git ref "${baseRef}": ${(listProc.stderr ?? "").trim()}`);
-  }
-  const files = (listProc.stdout ?? "")
-    .split(/\r?\n/)
-    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.endsWith(".d.ts"));
-
-  let combinedCode = "";
-  for (const file of files) {
-    const show = spawnSync("git", ["show", `${baseRef}:${file}`], {
-      cwd: rootDir,
-      encoding: "utf8",
-    });
-    if (show.status === 0) {
-      const content = show.stdout ?? "";
-      if (/alchemy|@alchemy\.run|Cloudflare|AWS\.|GCP\./i.test(content)) {
-        combinedCode += `\n// ${file}\n${content}\n`;
-      }
+/** Analyzes `rootDir` as it was at `baseRef`, selecting files the same way as a scan of the working tree. */
+function loadGitRefGraph(rootDir: string, baseRef: string, config: AlchesecConfig) {
+  const targetIsFile = statSync(rootDir).isFile();
+  const cwd = targetIsFile ? dirname(rootDir) : rootDir;
+  const git = (args: string[], input?: string) => {
+    const proc = spawnSync("git", args, { cwd, input, maxBuffer: 1024 ** 3 });
+    if (proc.status !== 0) {
+      const reason = proc.error?.message ?? proc.stderr.toString("utf8").trim();
+      throw new InvalidInputError(`Unable to read git ref "${baseRef}": ${reason}`);
     }
-  }
-  return analyzeAlchemySnippet(combinedCode, `${baseRef}:alchemy.run.ts`);
+    return proc.stdout;
+  };
+
+  // Lists paths relative to `cwd`, which may be a subfolder of the repository.
+  const entries = git(["ls-tree", "-r", "-z", "--end-of-options", baseRef])
+    .toString("utf8")
+    .split("\0")
+    .flatMap((line) => {
+      const [, type, oid, path] = /^\d+ (\w+) (\w+)\t([\s\S]+)$/.exec(line) ?? [];
+      if (type !== "blob" || !oid || !path) return [];
+      const selected = targetIsFile ? path === basename(rootDir) : isDiscoverableSourcePath(path);
+      return selected ? [{ oid, filePath: resolve(cwd, path) }] : [];
+    });
+
+  // Output per object: "<oid> blob <size>\n<content>\n"
+  const blobs = entries.length
+    ? git(["cat-file", "--batch"], entries.map((e) => `${e.oid}\n`).join(""))
+    : Buffer.alloc(0);
+  let offset = 0;
+  const sources = entries.map(({ filePath }) => {
+    const start = blobs.indexOf(10, offset) + 1;
+    const end = start + Number(blobs.toString("utf8", offset, start).trim().split(" ")[2]);
+    offset = end + 1;
+    return { filePath, read: () => blobs.toString("utf8", start, end) };
+  });
+  return analyzeSources(rootDir, sources, config);
 }
 
+/** Exit codes: 0 = pass, 1 = findings at or above the threshold, 2 = usage/configuration error. */
 export async function runCli(argv: string[]): Promise<number> {
+  try {
+    return await runCommand(argv);
+  } catch (err) {
+    const isUserError = [InvalidInputError, InvalidSeverityError, InvalidPlanError].some(
+      (type) => err instanceof type,
+    );
+    if (!isUserError || !(err instanceof Error)) throw err;
+    process.stderr.write(`[alchesec] ${err.message}\n`);
+    return 2;
+  }
+}
+
+async function runCommand(argv: string[]): Promise<number> {
   const opts = parseCliArgs(argv);
 
   if (opts.command === "version") {
-    process.stdout.write("alchesec 0.3.3\n");
+    process.stdout.write("alchesec 0.4.0\n");
     return 0;
   }
 
@@ -367,9 +400,7 @@ Options:
     }
     writeFileSync(
       cfgPath,
-      `import { defineConfig } from "@alchesec/core";
-
-export default defineConfig({
+      `export default {
   preset: "soc2",
   failOn: "high",
   deep: true,
@@ -379,7 +410,7 @@ export default defineConfig({
   // ignore: [
   //   { ruleId: "CF-R2-001", resourceId: "MarketingAssets", reason: "Public marketing images" }
   // ],
-});
+};
 `,
       "utf8",
     );
@@ -391,6 +422,7 @@ export default defineConfig({
     const rootDir = resolve(opts.target || ".");
     const fileConfig = await loadConfig(rootDir);
     const graph = analyzeAlchemyProject(rootDir, {
+      ...fileConfig,
       deep: opts.deep || fileConfig.deep,
       stage: opts.stage ?? fileConfig.stage,
     });
@@ -444,22 +476,18 @@ export default defineConfig({
   if (opts.command === "diff") {
     const started = performance.now();
     const rootDir = resolve(opts.target || ".");
-    const headGraph = analyzeAlchemyProject(rootDir, { deep: true });
+    const config = await loadMergedConfig(opts, rootDir);
+    const headGraph = analyzeAlchemyProject(rootDir, { ...config, deep: true });
     enrichGraphWithState(headGraph);
 
     if (opts.baseRef) {
-      const baseGraph = loadGitRefGraph(rootDir, opts.baseRef);
+      const baseGraph = loadGitRefGraph(rootDir, opts.baseRef, config);
       headGraph.planDiff = compareGraphs(baseGraph, headGraph);
     } else {
-      headGraph.planDiff = computeStateVsAstDiff(headGraph);
+      headGraph.planDiff = computeStateVsAstDiff(headGraph, { stage: config.stage });
     }
 
-    const result = evaluateRules(
-      headGraph,
-      ALL_RULES,
-      { deep: true, failOn: opts.failOn, preset: opts.preset, stage: opts.stage },
-      started,
-    );
+    const result = evaluateRules(headGraph, ALL_RULES, { ...config, deep: true }, started);
     emitOutput(renderReport(result, opts), opts.outputFile);
     return result.shouldFail ? 1 : 0;
   }
@@ -467,15 +495,12 @@ export default defineConfig({
   if (opts.command === "analyze-plan") {
     const started = performance.now();
     const stdinText = await readAllStdin();
-    const graph = analyzeAlchemyProject(resolve(opts.target || "."), { deep: opts.deep });
+    const rootDir = resolve(opts.target || ".");
+    const config = await loadMergedConfig(opts, rootDir);
+    const graph = analyzeAlchemyProject(rootDir, config);
     enrichGraphWithState(graph);
-    graph.planDiff = parseAlchemyPlanOutput(stdinText);
-    const result = evaluateRules(
-      graph,
-      ALL_RULES,
-      { deep: opts.deep, failOn: opts.failOn, preset: opts.preset, stage: opts.stage },
-      started,
-    );
+    graph.planDiff = parseAlchemyPlanOutput(stdinText, graph);
+    const result = evaluateRules(graph, ALL_RULES, config, started);
     emitOutput(renderReport(result, opts), opts.outputFile);
     return result.shouldFail ? 1 : 0;
   }

@@ -5,12 +5,19 @@ export function formatJson(result: ScanResult): string {
   return JSON.stringify(
     {
       tool: "alchesec",
-      version: "0.3.3",
+      version: "0.4.0",
       alchemyVersion: result.graph.detectedVersion,
       durationMs: result.durationMs,
       shouldFail: result.shouldFail,
       summary: result.summary,
       planDiff: result.graph.planDiff,
+      uncoveredResources: (result.graph.uncoveredResources ?? []).map((r) => ({
+        ...r,
+        source: r.source && {
+          ...r.source,
+          filePath: toRelativePath(result.graph.rootDir, r.source.filePath),
+        },
+      })),
       findings: result.findings.map((f) => ({
         ...f,
         span: f.span
@@ -36,7 +43,7 @@ export function formatNoruEvidence(result: ScanResult): string {
       evidenceType: "iac_security_scan",
       source: {
         tool: "alchesec",
-        toolVersion: "0.3.3",
+        toolVersion: "0.4.0",
         framework: "alchemy",
         alchemyVersion: result.graph.detectedVersion,
       },
@@ -44,6 +51,8 @@ export function formatNoruEvidence(result: ScanResult): string {
       posture: {
         securityScore: result.summary.securityScore,
         resourcesEvaluated: result.graph.resources.length,
+        resourcesNotEvaluated: result.summary.coverage.uncoveredResources,
+        resourceTypesNotEvaluated: result.summary.coverage.uncoveredTypes,
         rulesEvaluated: result.rulesEvaluated.length,
         activeFindings: result.summary.active,
         suppressedFindings: result.summary.suppressed,

@@ -22,7 +22,7 @@
 ## Why `alchesec`?
 
 - **Alchemy-Native Security Moat:**
-  - **Code-to-Infra Privilege Audit ([`ALC-IAM-001`](./docs/rules/alc-iam-001.md)):** Catches `ReadWriteBucketBinding` / broad bindings when your Worker or Lambda handler only invokes read operations — and auto-narrows to `ReadOnly`.
+  - **Code-to-Infra Privilege Audit ([`ALC-IAM-001`](./docs/rules/alc-iam-001.md)):** Catches `ReadWriteBucketBinding` / broad bindings when your Worker or Lambda handler only invokes read operations — and auto-narrows to `ReadBucketBinding`.
   - **Public-to-Data Attack Paths ([`ALC-PATH-001`](./docs/rules/alc-path-001.md)):** Traces unauthenticated Workers, Lambda Function URLs, and Cloud Functions wired directly to D1, R2, DynamoDB, or Firestore without auth/Access guards.
   - **Secrets & `.alchemy/state/` Hygiene ([`ALC-SEC-*`](./docs/rules/alc-sec-001.md), [`ALC-STATE-*`](./docs/rules/alc-state-001.md)):** Detects hardcoded literals, unredacted `process.env.*` secrets, missing `.gitignore` entries for `.alchemy/`, and plaintext secrets leaking outside Alchemy's `{"@secret": ...}` ciphertext envelope.
   - **Blast-Radius & PR Diff Analysis (`alchesec diff` / `analyze-plan`):** Flags destructive deletes/replaces on stateful databases/buckets and PR privilege escalations.
@@ -72,7 +72,7 @@ alchemy plan | bunx alchesec analyze-plan
 | Capability | `alchesec` | `tfsec` / `trivy config` | `checkov` |
 | :--- | :---: | :---: | :---: |
 | Alchemy v2 (Effect-TS) & v1 TypeScript AST | **Yes** | No | No |
-| Code-to-Infra Binding Privilege Audit (`ReadWrite` -> `ReadOnly`) | **Yes** | No | No |
+| Code-to-Infra Binding Privilege Audit (`ReadWrite` -> `Read`) | **Yes** | No | No |
 | `.alchemy/state/*.json` Secret & Encryption Hygiene | **Yes** | No | No |
 | Cloudflare + AWS + GCP + Alchemy Core Rules | **Yes ([78 rules](./docs/rules/README.md))** | HCL/TF only | HCL/CFN/K8s |
 | Deploy-Time TypeScript / Effect Policy Guardrails | **Yes (`alchesec/policy`)** | No | No |
@@ -148,12 +148,19 @@ const requireOwnerTag = definePolicy({
       : undefined,
 });
 
-Alchesec.guard(stackManifest, {
-  presets: [presets.soc2],
-  customPolicies: [requireOwnerTag],
-  failOn: "high",
-});
+// alchemy.run.ts: call it last, once every resource is declared
+export default Alchemy.Stack("app", { providers, state }, Effect.gen(function* () {
+  yield* Cloudflare.R2.Bucket("Assets", {});
+
+  Alchesec.guard(yield* Stack, { // import { Stack } from "alchemy/Stack"
+    presets: [presets.soc2],
+    customPolicies: [requireOwnerTag],
+    failOn: "high",
+  });
+}));
 ```
+
+A violation throws before `alchemy plan` or `alchemy deploy` contacts a cloud API. The stage is taken from the stack. You can also pass a plain manifest: `{ resources: [{ id, provider, resourceType, properties }] }`.
 
 ---
 
@@ -171,14 +178,12 @@ export const BrandAssets = Cloudflare.R2.Bucket("BrandAssets", {
 When a public entrypoint enforces authentication in application code outside the IaC directory (e.g. Clerk, Auth0, JWT/session middleware, or API keys), declare it with an audit reason via an inline comment (`// alchesec-auth: <reason>` or `// alchesec-auth ServiceApi, ServiceApp: <reason>`), `--authenticated ServiceApi,ServiceApp`, or `alchesec.config.ts`:
 
 ```ts
-import { defineConfig } from "@alchesec/core";
-
-export default defineConfig({
+export default {
   authenticatedEntrypoints: [
     { resourceId: "ServiceApi", reason: "Clerk JWT + API key auth in apps/api" },
     { resourceId: "ServiceApp", reason: "Clerk session middleware in apps/app" },
   ],
-});
+};
 ```
 
 Declared entrypoints are surfaced in `alchesec verify` assumptions, unguarded sibling services remain checked by `attack-path`, and `iam-escalation` retains defense-in-depth post-auth workload compromise verification.

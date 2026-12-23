@@ -6,7 +6,8 @@ import {
   type SecurityRule,
 } from "@alchesec/core/browser";
 import {
-  buildInsertPropertyFix,
+  buildReadOnlyBindingFix,
+  buildRedactEnvFix,
   buildRemovalPolicyFix,
   getBoolProp,
   getStringProp,
@@ -83,7 +84,7 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
       cwe: ["CWE-798"],
     },
     vulnerableExample: `Cloudflare.Worker("Api", { env: { STRIPE_SECRET: "sk_live_51Abc..." } })`,
-    hardenedExample: `Cloudflare.Worker("Api", { env: { STRIPE_SECRET: Config.redacted("STRIPE_SECRET") } })`,
+    hardenedExample: `Cloudflare.Worker("Api", { env: { STRIPE_SECRET: Config.Redacted("STRIPE_SECRET") } })`,
     evaluate(graph) {
       const findings: Finding[] = [];
       for (const res of graph.resources) {
@@ -110,7 +111,7 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
             resourceId: res.id,
             message: `Resource "${res.id}" passes a hardcoded secret literal for "${key}". Plaintext secrets leak into git history and unencrypted Alchemy state.`,
             remediation:
-              'Wrap secrets with `Config.redacted("VAR_NAME")` (Alchemy v2) or `alchemy.secret(process.env.VAR_NAME)` (Alchemy v1).',
+              'Wrap secrets with `Config.Redacted("VAR_NAME")` (Alchemy v2) or `alchemy.secret(process.env.VAR_NAME)` (Alchemy v1).',
             docsUrl: ruleDocsUrl("ALC-SEC-001"),
             compliance: { soc2: ["CC6.1"], iso27001: ["A.8.24"], cwe: ["CWE-798"] },
             span: val.span ?? res.source,
@@ -138,32 +139,12 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
     evaluate(graph) {
       const findings: Finding[] = [];
       for (const res of graph.resources) {
-        walkProperties(res.properties, (key, val) => {
+        walkProperties(res.properties, (key, val, path) => {
           if (val.kind !== "env" || val.isRedacted) return;
           const envName = val.envVarName ?? key;
           if (!SECRET_KEY_RE.test(key) && !SECRET_KEY_RE.test(envName)) return;
 
-          const fix =
-            val.span && val.raw
-              ? {
-                  description:
-                    res.alchemyVersion === "v2"
-                      ? `Wrap ${val.raw} with Redacted.make(...)`
-                      : `Wrap ${val.raw} with alchemy.secret(...)`,
-                  safe: false,
-                  edits: [
-                    {
-                      filePath: val.span.filePath,
-                      startOffset: val.span.startOffset,
-                      endOffset: val.span.endOffset,
-                      replacement:
-                        res.alchemyVersion === "v2"
-                          ? `Config.redacted("${envName}")`
-                          : `alchemy.secret(${val.raw})`,
-                    },
-                  ],
-                }
-              : undefined;
+          const fix = buildRedactEnvFix(res, graph, envName, path, val);
 
           findings.push({
             ruleId: "ALC-SEC-002",
@@ -174,8 +155,8 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
             message: `Resource "${res.id}" passes "${val.raw ?? envName}" unredacted into "${key}", which can persist raw credentials into state files.`,
             remediation:
               res.alchemyVersion === "v2"
-                ? `Use \`Config.redacted("${envName}")\` or \`Redacted.make(...)\` so Alchemy encrypts the value in state.`
-                : `Wrap with \`alchemy.secret(${val.raw ?? `process.env.${envName}`})\` so Alchemy encrypts the value in state.`,
+                ? `Use \`Config.Redacted("${envName}")\` or \`Redacted.make(...)\` so Alchemy encrypts the value in state.`
+                : `Pass \`alchemy.secret(${val.raw ?? `process.env.${envName}`})\` through \`bindings\` so Alchemy encrypts the value in state.`,
             docsUrl: ruleDocsUrl("ALC-SEC-002"),
             compliance: { soc2: ["CC6.1"], iso27001: ["A.8.24"], cwe: ["CWE-312"] },
             span: val.span ?? res.source,
@@ -248,7 +229,7 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
     id: "ALC-STATE-002",
     title: "Unencrypted secret detected in .alchemy state file",
     description:
-      "Scans .alchemy/state/*.json for sensitive values stored outside Alchemy's encrypted secret envelope.",
+      "Scans .alchemy/state/*.json for sensitive values stored outside Alchemy's encrypted secret envelope, including `Redacted` values, which Alchemy v2 writes in plaintext unless StateEncryption is configured.",
     severity: "critical",
     provider: "alchemy",
     compliance: {
@@ -265,7 +246,7 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
         resourceId: sec.resourceId,
         message: `${sec.reason} at "${sec.keyPath}" in ${sec.stateFile} (preview: ${sec.maskedPreview}).`,
         remediation:
-          "Wrap the secret using `Redacted` / `alchemy.secret()`, enable `StateEncryption`, re-deploy to re-encrypt state, and rotate the exposed credential.",
+          "Provide a `StateEncryption` to the state store (Alchemy v1: wrap the value in `alchemy.secret()`), re-deploy to re-encrypt state, and rotate the exposed credential. `Redacted` alone hides values from logs, not from state.",
         docsUrl: ruleDocsUrl("ALC-STATE-002"),
         compliance: { soc2: ["CC6.1"], iso27001: ["A.8.24"], cwe: ["CWE-312"] },
       }));
@@ -378,16 +359,11 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
           remediation:
             res.alchemyVersion === "v2"
               ? 'Pipe `.pipe(protect())` or `.pipe(retain())` from `alchemy/RemovalPolicy` so refactors or teardown runs cannot silently destroy production data.'
-              : 'Add `removalPolicy: "retain"` (or `deletionProtection: true`) so refactors or teardown runs cannot silently destroy production data.',
+              : 'Set `delete: false` on the resource so refactors or teardown runs cannot silently destroy production data.',
           docsUrl: ruleDocsUrl("ALC-RES-001"),
           compliance: { soc2: ["A1.2"], iso27001: ["A.8.13"], cwe: ["CWE-404"] },
           span: res.source,
-          fix: buildRemovalPolicyFix(
-            res,
-            graph,
-            'Add removalPolicy: "retain"',
-            'removalPolicy: "retain"',
-          ),
+          fix: buildRemovalPolicyFix(res, graph),
         });
       }
       return findings;
@@ -426,25 +402,10 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
         const hasWrite = ops.some((o) => WRITE_OPS.has(o));
         if (!hasRead || hasWrite) continue;
 
-        let fix;
-        if (edge.source && edge.bindingSymbol && /ReadWrite/i.test(edge.bindingSymbol)) {
-          const src = graph.fileContents[edge.source.filePath];
-          const snippet = src?.slice(edge.source.startOffset, edge.source.endOffset);
-          if (snippet && /ReadWrite/.test(snippet)) {
-            fix = {
-              description: "Narrow ReadWrite binding to ReadOnly",
-              safe: true,
-              edits: [
-                {
-                  filePath: edge.source.filePath,
-                  startOffset: edge.source.startOffset,
-                  endOffset: edge.source.endOffset,
-                  replacement: snippet.replace(/ReadWrite/g, "ReadOnly"),
-                },
-              ],
-            };
-          }
-        }
+        const fix =
+          edge.source && edge.bindingSymbol
+            ? buildReadOnlyBindingFix(graph, edge.source.filePath, edge.bindingSymbol)
+            : undefined;
 
         findings.push({
           ruleId: "ALC-IAM-001",
@@ -454,7 +415,7 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
           resourceId: edge.fromResourceId,
           message: `"${edge.fromResourceId}" grants "${edge.grantedPrivilege}" access to "${edge.toResourceId}" (${edge.bindingSymbol ?? "binding"}), but only invokes read operations (${ops.join(", ")}).`,
           remediation:
-            "Replace the ReadWrite/Admin binding with its ReadOnly equivalent to enforce compile-time least privilege.",
+            "Replace the ReadWrite/Admin binding and its layer with the Read equivalent (`ReadBucket`, `ReadBucketBinding`) to enforce compile-time least privilege.",
           docsUrl: ruleDocsUrl("ALC-IAM-001"),
           compliance: { soc2: ["CC6.3"], iso27001: ["A.8.2"], cwe: ["CWE-250"] },
           span: edge.source,
@@ -516,7 +477,7 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
     id: "ALC-PLAN-001",
     title: "Destructive plan change on stateful resource",
     description:
-      "Flags plan or state diffs that delete or replace a stateful database or storage bucket.",
+      "Flags plan or state diffs that delete or replace a stateful database or storage bucket. Resources whose type cannot be determined are reported at medium severity.",
     severity: "critical",
     provider: "alchemy",
     compliance: {
@@ -528,14 +489,20 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
       const diff = graph.planDiff;
       if (!diff) return [];
       return diff.changes
-        .filter((c) => c.isStateful && (c.action === "delete" || c.action === "replace"))
+        .filter(
+          (c) =>
+            (c.isStateful || c.typeUnresolved) && (c.action === "delete" || c.action === "replace"),
+        )
         .map((c) => ({
           ruleId: "ALC-PLAN-001",
           title: "Destructive plan change on stateful resource",
-          severity: "critical",
+          // Without a type we cannot tell a database from a Worker: surface it below the default gate.
+          severity: c.isStateful ? "critical" : "medium",
           provider: "alchemy",
           resourceId: c.resourceId,
-          message: `Plan (${diff.source}) schedules destructive "${c.action}" on stateful resource "${c.resourceId}" (${c.resourceType}).`,
+          message: c.isStateful
+            ? `Plan (${diff.source}) schedules destructive "${c.action}" on stateful resource "${c.resourceId}" (${c.resourceType}).`
+            : `Plan (${diff.source}) schedules "${c.action}" on "${c.resourceId}", whose type is not in source or local state. Confirm it holds no data.`,
           remediation:
             "Verify a backup snapshot exists, confirm `RemovalPolicy.Retain` is set if data must survive, and require senior review before deploying.",
           docsUrl: ruleDocsUrl("ALC-PLAN-001"),
@@ -646,7 +613,7 @@ export const ALCHEMY_CORE_RULES: SecurityRule[] = [
       cwe: ["CWE-798"],
     },
     vulnerableExample: `password: process.env.ALCHEMY_PASSWORD ?? "super-secret-fallback"`,
-    hardenedExample: `password: Config.redacted("ALCHEMY_PASSWORD")`,
+    hardenedExample: `password: Config.Redacted("ALCHEMY_PASSWORD")`,
     evaluate(graph) {
       const findings: Finding[] = [];
       for (const [filePath, source] of Object.entries(graph.fileContents)) {

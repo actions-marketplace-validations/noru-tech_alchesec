@@ -134,7 +134,7 @@ export function handleMcpRequest(req: JsonRpcRequest): JsonRpcResponse | null {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "alchesec", version: "0.3.3" },
+        serverInfo: { name: "alchesec", version: "0.4.0" },
       },
     };
   }
@@ -196,7 +196,7 @@ function executeTool(name: string, args: Record<string, unknown>): unknown {
       const graph = analyzeAlchemyProject(dir, { deep });
       enrichGraphWithState(graph);
       if (graph.stateContext.stateResources.length > 0) {
-        graph.planDiff = computeStateVsAstDiff(graph);
+        graph.planDiff = computeStateVsAstDiff(graph, { stage: args.stage ? String(args.stage) : undefined });
       }
       const res = evaluateRules(graph, ALL_RULES, {
         deep,
@@ -349,6 +349,7 @@ export async function handleMcpRequestAsync(
         ? analyzeAlchemySnippet(String(args.code))
         : (() => {
             const g = analyzeAlchemyProject(projectPath, {
+              ...fileConfig,
               deep: true,
               stage,
             });

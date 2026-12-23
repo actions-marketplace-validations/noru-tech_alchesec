@@ -4,7 +4,7 @@ import {
   type ComplianceSummary,
 } from "./compliance.ts";
 import type { AlchesecConfig } from "./config-types.ts";
-import { SEVERITY_ORDER, type AlchemyGraph, type Severity } from "./ir.ts";
+import { parseSeverity, SEVERITY_ORDER, type AlchemyGraph, type Severity } from "./ir.ts";
 import {
   applyAuthenticatedEntrypointsToGraph,
   extractFileSuppressionsWithParser,
@@ -20,6 +20,12 @@ export interface ScanSummary {
   bySeverity: Record<Severity, number>;
   fixableCount: number;
   securityScore: number;
+  /** Resources no rule looked at, because alchesec does not know their type. */
+  coverage: {
+    coveredResources: number;
+    uncoveredResources: number;
+    uncoveredTypes: Array<{ type: string; count: number }>;
+  };
   compliance: {
     soc2: ComplianceSummary;
     iso27001: ComplianceSummary;
@@ -35,6 +41,19 @@ export interface ScanResult {
   summary: ScanSummary;
   durationMs: number;
   shouldFail: boolean;
+}
+
+function buildCoverageSummary(graph: AlchemyGraph): ScanSummary["coverage"] {
+  const uncovered = graph.uncoveredResources ?? [];
+  const counts = new Map<string, number>();
+  for (const { type } of uncovered) counts.set(type, (counts.get(type) ?? 0) + 1);
+  return {
+    coveredResources: graph.resources.length,
+    uncoveredResources: uncovered.length,
+    uncoveredTypes: [...counts]
+      .map(([type, count]) => ({ type, count }))
+      .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type)),
+  };
 }
 
 function buildComplianceSummary(
@@ -108,6 +127,10 @@ export function evaluateRulesWithParser(
   config: AlchesecConfig = {},
   startedAtMs: number = performance.now(),
 ): ScanResult {
+  const failThreshold = parseSeverity(
+    config.failOn ?? (config.preset === "strict" ? "medium" : "high"),
+    "failOn",
+  );
   const activeRules = rules.filter((rule) => {
     const override = config.rules?.[rule.id];
     if (override?.enabled === false) return false;
@@ -150,12 +173,16 @@ export function evaluateRulesWithParser(
   const rawFindings: Finding[] = [];
   for (const rule of activeRules) {
     const override = config.rules?.[rule.id];
+    const severityOverride =
+      override?.severity === undefined
+        ? undefined
+        : parseSeverity(override.severity, `rules["${rule.id}"]`);
     const emitted = rule.evaluate(evalGraph, {
       stage: config.stage,
       options: override?.options,
     });
     for (const f of emitted) {
-      const severity = override?.severity ?? f.severity;
+      const severity = severityOverride ?? f.severity;
       let suppressed: SuppressionRecord | undefined = f.suppressed;
 
       if (!suppressed && f.span) {
@@ -213,8 +240,6 @@ export function evaluateRulesWithParser(
     bySeverity[f.severity]++;
   }
 
-  const failThreshold =
-    config.failOn ?? (config.preset === "strict" ? "medium" : "high");
   const shouldFail = activeFindings.some(
     (f) => SEVERITY_ORDER[f.severity] >= SEVERITY_ORDER[failThreshold],
   );
@@ -232,6 +257,7 @@ export function evaluateRulesWithParser(
       bySeverity,
       fixableCount: activeFindings.filter((f) => Boolean(f.fix)).length,
       securityScore: computeSecurityScore(bySeverity),
+      coverage: buildCoverageSummary(graph),
       compliance: {
         soc2: buildComplianceSummary("soc2", activeRules, activeFindings),
         iso27001: buildComplianceSummary("iso27001", activeRules, activeFindings),
